@@ -96,6 +96,12 @@ public class DashService extends Service {
     /** 已注册「等 display 出现」的屏，避免重复注册 DisplayListener。 */
     private final Set<Integer> waiting = new HashSet<>();
 
+    /** 只读 HTTP 接口；null = 未开或启动失败。 */
+    private HttpFeed http;
+    /** 最近一次采集结果，采集线程写、HTTP 线程读。 */
+    private volatile String lastJson;
+    private volatile long lastJsonAt;
+
     /** 一块屏一个 WebView。 */
     private static final class ScreenCtx {
         Config.Screen cfg;
@@ -113,6 +119,8 @@ public class DashService extends Service {
         public void run() {
             final String json = collectJson();
             if (json != null) {
+                lastJson = json;
+                lastJsonAt = System.currentTimeMillis();
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -228,6 +236,7 @@ public class DashService extends Service {
         startWatchdog();
         startObserver();
         buildScreens();
+        startHttp();
         registerReceiver(rx, filter());
 
         bgThread = new HandlerThread("ovdash-collect");
@@ -259,6 +268,10 @@ public class DashService extends Service {
             observer.stopWatching();
         }
         destroyAll();
+        if (http != null) {
+            http.stop();
+            http = null;
+        }
         if (bgHandler != null) {
             bgHandler.removeCallbacksAndMessages(null);
         }
@@ -459,6 +472,34 @@ public class DashService extends Service {
         Log.e(TAG, "reload config: refresh=" + cfg.refresh + " screens=" + cfg.screens.size());
         copyMissingAssets();
         buildScreens();
+        startHttp();
+    }
+
+    /** 起停只读 HTTP 接口：配置变了就重开；端口被占只记日志，不影响其它功能。 */
+    private void startHttp() {
+        if (http != null) {
+            http.stop();
+            http = null;
+        }
+        if (!cfg.httpEnabled) {
+            Log.e(TAG, "http off");
+            return;
+        }
+        HttpFeed f = new HttpFeed(cfg.httpPort, new HttpFeed.Provider() {
+            @Override
+            public String json() {
+                return lastJson;
+            }
+
+            @Override
+            public double ageSec() {
+                return lastJsonAt == 0 ? -1 : (System.currentTimeMillis() - lastJsonAt) / 1000.0;
+            }
+        });
+        if (f.start()) {
+            http = f;
+            Log.e(TAG, "http on 0.0.0.0:" + cfg.httpPort);
+        }
     }
 
     // ---------------- 数据推送 ----------------

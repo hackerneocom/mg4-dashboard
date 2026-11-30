@@ -19,6 +19,9 @@ final class Config {
     int refresh = 1000;
     /** 前台应用检查间隔，配多少用多少（不搞 0 特殊值）。 */
     int topCheckMs = 500;
+    /** 只读 HTTP 接口：默认关闭，只有调试/外部扩展时才开。 */
+    boolean httpEnabled = false;
+    int httpPort = 8787;
 
     final List<Screen> screens = new ArrayList<>();
 
@@ -75,6 +78,11 @@ final class Config {
         c.screens.clear();
         c.refresh = o.optInt("refresh", c.refresh);
         c.topCheckMs = o.optInt("topCheckMs", c.topCheckMs);
+        JSONObject h = o.optJSONObject("http");
+        if (h != null) {
+            c.httpEnabled = h.optBoolean("enabled", c.httpEnabled);
+            c.httpPort = h.optInt("port", c.httpPort);
+        }
         JSONArray arr = o.optJSONArray("screens");
         if (arr != null) {
             for (int i = 0; i < arr.length(); i++) {
@@ -104,6 +112,10 @@ final class Config {
             JSONObject o = new JSONObject();
             o.put("refresh", refresh);
             o.put("topCheckMs", topCheckMs);
+            JSONObject h = new JSONObject();
+            h.put("enabled", httpEnabled);
+            h.put("port", httpPort);
+            o.put("http", h);
             JSONArray arr = new JSONArray();
             for (Screen s : screens) {
                 JSONObject so = new JSONObject();

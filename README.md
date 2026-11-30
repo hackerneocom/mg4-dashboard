@@ -208,6 +208,7 @@ dev/push-page.sh assets/ui-main.html
 {
   "refresh": 1000,
   "topCheckMs": 500,
+  "http": { "enabled": false, "port": 8787 },
   "screens": [
     { "display": 0, "html": "ui-main.html", "name": "main",
       "enabled": true, "onlyOnDesktop": true,
@@ -218,6 +219,21 @@ dev/push-page.sh assets/ui-main.html
 ```
 
 保存后自动热重载。字段说明见 `docs/HTML设计指南.md` 第 6.3 节。
+
+## HTTP 接口（只读）
+
+默认**关闭**，调试或外部扩展时在设置页打开（或直接改 `config.json` 的 `http.enabled`）。
+打开后手机浏览器访问 `http://<车机IP>:8787/json`：
+
+| 接口 | 说明 |
+|---|---|
+| `/json` | 全部字段（500+ 个，约 13 KB） |
+| `/json?keys=SPEED,BMS_SOC_PERCENT` | 只取指定字段，给脚本用 |
+| `/health` | `{"ok":true,"ts":…,"age":0.4,"port":8787}`，`age` 是距上次采集的秒数 |
+| `/` | 302 跳到 `/json` |
+
+只支持 GET，只读，响应带 `Access-Control-Allow-Origin: *`，外部网页和脚本可以直接 `fetch`。
+接口读的是内存里最近一次采集结果，不额外触发采集。
 
 ## 广播
 

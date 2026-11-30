@@ -315,6 +315,7 @@ adb shell am broadcast -a ov.dash.reload
 {
   "refresh": 1000,
   "topCheckMs": 500,
+  "http": { "enabled": false, "port": 8787 },
   "screens": [
     { "display": 0, "html": "ui-main.html",    "name": "main",    "enabled": true },
     { "display": 1, "html": "ui-cluster.html", "name": "cluster", "enabled": true }
@@ -328,6 +329,8 @@ adb shell am broadcast -a ov.dash.reload
 |---|---|---|
 | `refresh` | 1000 | 采集周期 ms |
 | `topCheckMs` | 500 | 前台应用检查间隔 ms（无障碍在线时靠事件，不跑定时） |
+| `http.enabled` | false | 只读 HTTP 接口，调试和外部扩展用 |
+| `http.port` | 8787 | 接口端口，改完保存自动重新绑定 |
 
 **每个屏**
 
