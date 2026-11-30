@@ -20,6 +20,7 @@
         android:debuggable="true">
         <activity
             android:name=".Main"
+            android:launchMode="singleTask"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:exported="true">
             <intent-filter>
