@@ -8,7 +8,7 @@
 不涉及浏览器之外的任何东西——数据是假的，WebView 版本差异也测不出来（本地是
 新版 Chrome，车机是 83）。
 
-页面来源：assets/*.html（自带默认页）和 dev/pages/*.html（自己放测试页）。
+页面来源：assets/*.html（既是 APK 内置页，也是预览页，只维护一份）。
 """
 
 import argparse
@@ -26,7 +26,6 @@ import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets")
-EXTRA = os.path.join(ROOT, "dev", "pages")
 KEYS_FILE = os.path.join(ASSETS, "keys.txt")
 
 # 页面相对资源的 Content-Type
@@ -228,18 +227,15 @@ def page_screen(name):
 
 
 def find_page(name):
-    """按文件名找页面。dev/pages 优先，方便边改边预览。"""
-    for d in (EXTRA, ASSETS):
-        p = os.path.join(d, name)
-        if os.path.isfile(p) and p.endswith(".html"):
-            return p
-    return None
+    """按文件名找页面。只读 assets/，改完刷新就是最新。"""
+    p = os.path.join(ASSETS, name)
+    return p if os.path.isfile(p) and p.endswith(".html") else None
 
 
 def list_pages():
-    """返回 [(文件名, 来源)]。dev/pages 优先，同名时只列开发版。"""
+    """返回 [(文件名, 来源)]。只扫 assets/。"""
     out, seen = [], set()
-    for d, tag in ((EXTRA, "dev/pages"), (ASSETS, "assets")):
+    for d, tag in ((ASSETS, "assets"),):
         if not os.path.isdir(d):
             continue
         for name in sorted(os.listdir(d)):
@@ -488,7 +484,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     )
                 body = INDEX % {"rows": "\n".join(rows)}
             else:
-                body = INDEX % {"rows": '<div class="empty">assets/ 和 dev/pages/ 下都没有 .html</div>'}
+                body = INDEX % {"rows": '<div class="empty">assets/ 下没有 .html</div>'}
             self.send_text(body)
             return
 
@@ -581,7 +577,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # /raw 的 URL 路径是 /raw，所以 car.png 会解析成 /car.png，这里补上
         base = os.path.basename(path)
         if base and "." in base and "/" not in path.strip("/"):
-            for d in (EXTRA, ASSETS):
+            for d in (ASSETS,):
                 f = os.path.join(d, base)
                 if os.path.isfile(f):
                     try:
@@ -669,7 +665,7 @@ def main():
         sys.exit(1)
     print("ov.dash 预览：http://127.0.0.1:%d" % a.port)
     print("数据 key：%d 个（来自 assets/keys.txt）" % len(KEYS))
-    print("页面目录：assets/ 和 dev/pages/")
+    print("页面目录：assets/")
     try:
         srv = Server(("127.0.0.1", a.port), Handler)
     except OSError as e:

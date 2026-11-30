@@ -5,6 +5,10 @@
 app 只做两件事：**采集车辆数据** → **推给你自己写的网页**。
 界面长什么样完全由 HTML 决定，**改页面不用重编 APK、不用重装**。
 
+<p align="center">
+  <img src="docs/ui.webp" alt="主屏与副屏界面示意">
+</p>
+
 ## 一键安装（推荐）
 
 不用敲命令，手机上装个 app 就能装完。
@@ -165,26 +169,25 @@ python3 dev/preview.py           # 打开 http://127.0.0.1:8765
 - 滑块：`车速` `0~180`、`电量` `0~100`，拖动即时生效
 - 假数据每秒推一次 `window.onData`，**500+ 个字段，key 就是真实 key**（从 `assets/keys.txt` 生成）
 - 改完 HTML 自动刷新，不用手动重启服务
-- 页面放 `assets/` 或 `dev/pages/`（后者不存在就跳过），`ui-settings.html` 不列入
+- 页面直接读 `assets/`，`ui-settings.html` 不列入（它依赖 dash 接口）
 
 > 本地是新版 Chrome，**测不出车机 WebView 83 的兼容问题**。
 > 上线前对照一下 `docs/HTML设计指南.md` 4.1 的不能用清单。
 
 ### 页面改哪一份？
 
-| 位置 | 作用 |
-|---|---|
-| **`dev/pages/`** | 开发版，**预览优先读这里**，同名时盖住 assets 的，随便改 |
-| `assets/` | 出厂默认页，会被打进 APK |
+**只有一份**：`assets/ui-main.html`、`assets/ui-cluster.html`。
+
+它既是预览源，也是打进 APK 的出厂页，改完不用再同步第二处。
 
 上车流程：
 
 ```bash
-# 1. 改 dev/pages/ui-main.html，浏览器里看效果
-# 2. 推到车机（共享目录）
-adb push dev/pages/ui-main.html /sdcard/Android/media/ov.dash/ui-main.html
-# 3. 定稿后同步回 assets/，下次编译进 APK
-cp dev/pages/ui-main.html assets/ui-main.html
+# 1. 改 assets/ui-main.html，浏览器里看效果（preview.py 直接读 assets/）
+# 2. 推到车机（共享目录），热重载
+dev/push-page.sh assets/ui-main.html
+# 3. 要随 APK 出厂，重新编译即可，不用复制
+./build.sh
 ```
 
 ## 硬限制（先看这条）
