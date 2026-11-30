@@ -242,8 +242,8 @@ def list_pages():
         if not os.path.isdir(d):
             continue
         for name in sorted(os.listdir(d)):
-            # 设置页依赖 dash 接口，预览环境里拿不到，不列出来
-            if not name.endswith(".html") or name == "ui-settings.html":
+            # 设置页也能预览：它启动时就要调 dash.info()，mock 在页面脚本之前注入
+            if not name.endswith(".html"):
                 continue
             if name in seen:
                 continue
@@ -251,6 +251,44 @@ def list_pages():
             out.append((name, tag))
     return out
 
+
+DASH_MOCK = """
+<script>
+/* ---- 预览用 dash 假接口：只在本机预览里存在，车机上没有 ---- */
+(function () {
+  var cfg = {
+    refresh: 1000,
+    topCheckMs: 500,
+    http: { enabled: true, port: 8787 },
+    screens: [
+      { display: 0, html: "ui-main.html", enabled: true, onlyOnDesktop: true,
+        launcherPkg: "com.zone.hmi.launcher" },
+      { display: 1, html: "ui-cluster.html", enabled: true }
+    ]
+  };
+  window.dash = {
+    info: function () {
+      return JSON.stringify({
+        root: "/sdcard/Android/media/ov.dash",
+        ip: "192.168.43.25",
+        a11y: true,
+        ver: "1.0.6-preview",
+        config: JSON.stringify(cfg)
+      });
+    },
+    pages: function () {
+      return JSON.stringify([
+        { name: "ui-main.html", path: "ui-main.html", dir: "共享目录" },
+        { name: "ui-cluster.html", path: "ui-cluster.html", dir: "共享目录" },
+        { name: "ui-settings.html", path: "ui-settings.html", dir: "共享目录" }
+      ]);
+    },
+    save: function (json) { console.log("preview save:", json); return ""; },
+    close: function () { console.log("preview close"); }
+  };
+})();
+</script>
+"""
 
 SHIM = """
 <script>
@@ -569,6 +607,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_text("读取失败：%s" % e, code=500)
                 return
             shim = SHIM % json.dumps(slot)
+            if name == "ui-settings.html":
+                html = html.replace("<body>", "<body>" + DASH_MOCK, 1)
             if "</body>" in html:
                 html = html.replace("</body>", shim + "</body>", 1)
             else:

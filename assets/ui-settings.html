@@ -10,37 +10,71 @@
   html,body{margin:0;padding:0;height:100%;
     background:#0b1116;color:#d8e6ee;
     font-family:-apple-system,'Noto Sans CJK SC','Source Han Sans SC',sans-serif;
-    font-size:20px;overflow-y:auto;-webkit-user-select:none}
-  .wrap{max-width:1100px;margin:0 auto;padding:28px 36px 60px}
+    font-size:20px;overflow:hidden;-webkit-user-select:none}
+  .app{display:-webkit-flex;display:flex;height:100%}
 
-  h1{font-size:30px;margin:0 0 6px;font-weight:600;letter-spacing:1px}
-  .sub{font-size:16px;color:#6f8b9c;line-height:1.7;margin-bottom:22px}
-  .sub b{color:#8fb8cc;font-weight:500}
+  /* ---- 左栏：标题 + tab + 保存，固定不动 ---- */
+  .rail{width:400px;flex:0 0 400px;background:#0e161c;border-right:1px solid #1c2833;
+    display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column}
+  .rail-h{padding:26px 30px 22px;font-size:23px;font-weight:600;color:#9fd8f0;letter-spacing:.5px}
+  .rail-h i{display:block;font-style:normal;font-size:14px;font-weight:400;
+    color:#5f7b8c;letter-spacing:0;margin-top:4px}
+  .tabs{-webkit-flex:1 1 auto;flex:1 1 auto;padding-top:6px}
+  .tab{padding:16px 30px;font-size:21px;color:#7f9aab;cursor:pointer;
+    border-left:3px solid transparent}
+  .tab:active{background:#131c24}
+  .tab.on{color:#9fd8f0;background:#131c24;border-left-color:#00b8d4;font-weight:600}
+  .rail-b{padding:18px 24px 22px;border-top:1px solid #1c2833}
+  .rail-b .btn{width:100%;margin-bottom:10px}
+  /* 保存结果用 toast：居中偏上、带图标和描边，1.6 秒后自动淡出 */
+  .toast{position:fixed;left:50%;top:44%;-webkit-transform:translate(-50%,-50%);
+    transform:translate(-50%,-50%);min-width:260px;text-align:center;
+    padding:18px 32px;border-radius:13px;font-size:20px;font-weight:600;
+    background:#0f1e28;border:1px solid #00b8d4;color:#9fe8f5;
+    box-shadow:0 10px 34px rgba(0,0,0,.72);
+    opacity:0;transition:opacity .18s linear;pointer-events:none;z-index:9}
+  .toast.show{opacity:1}
+  .toast.bad{border-color:#e53935;color:#ff8a80}
+
+  /* ---- 右栏：内容滚动区 ---- */
+  .main{-webkit-flex:1 1 auto;flex:1 1 auto;overflow-y:auto;padding:28px 48px 44px}
+  .pane{display:none;max-width:1150px}
+  .pane.on{display:block}
 
   .box{background:#131c24;border:1px solid #22303c;border-radius:14px;
-    padding:22px 26px;margin-bottom:18px}
-  .box-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+    padding:26px 30px;margin-bottom:20px}
+  .box:last-child{margin-bottom:0}
+  .box-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
   .box-t{font-size:22px;font-weight:600;color:#9fd8f0}
   .tag{font-size:15px;color:#5f7b8c;margin-left:12px;font-weight:400}
+  .hint{font-size:16px;color:#6f8b9c;line-height:1.7;margin-top:14px}
 
-  label.chk{display:inline-flex;align-items:center;margin-left:22px;
+  label.chk{display:inline-flex;align-items:center;
     font-size:17px;color:#a8c2d0;cursor:pointer}
-  label.chk input{width:26px;height:26px;margin:0 8px 0 0;accent-color:#00b8d4}
+  label.chk input{width:30px;height:30px;margin:0 10px 0 0;accent-color:#00b8d4}
 
-  select{font-size:19px;padding:9px 14px;border-radius:9px;
+  select{font-size:19px;padding:13px 16px;border-radius:9px;
     background:#1b2833;color:#d8e6ee;border:1px solid #2e4150;
     font-family:inherit;min-width:220px;max-width:100%}
   select:focus{outline:1px solid #00b8d4}
-  /* 卡片标题栏里的显示模式下拉，比正文里的窄一点 */
-  .box-h select{min-width:0;padding:7px 12px;font-size:17px}
 
-  input[type=number]{font-size:19px;padding:9px 14px;border-radius:9px;
-    background:#1b2833;color:#d8e6ee;border:1px solid #2e4150;
-    font-family:inherit;width:150px}
-  input[type=number]:focus{outline:1px solid #00b8d4}
+  /* 端口不用 input：车机输入法在 WebView 的 input 上会 ANR，点一下弹原生输入框 */
+  .val{font-size:19px;padding:13px 20px;border-radius:9px;border:1px solid #2e4150;
+    background:#1b2833;color:#d8e6ee;font-family:inherit;cursor:pointer;
+    min-width:150px;text-align:left}
+  .val:active{background:#243441}
   .url{font-size:17px;color:#8fb8cc;word-break:break-all}
 
-  .row{display:flex;align-items:center;margin-bottom:14px}
+  /* 分段选择：选项不多时直接铺开，比下拉少一次点击 */
+  .seg{display:-webkit-inline-flex;display:inline-flex;border:1px solid #2e4150;
+    border-radius:9px;overflow:hidden}
+  .seg button{font-size:19px;padding:13px 24px;background:#1b2833;color:#9fb6c4;border:0;
+    border-right:1px solid #2e4150;font-family:inherit;cursor:pointer}
+  .seg button:last-child{border-right:0}
+  .seg button:active{background:#243441}
+  .seg button.on{background:#00b8d4;color:#04222b;font-weight:600}
+
+  .row{display:flex;align-items:center;margin-bottom:22px}
   .row:last-child{margin-bottom:0}
   .row .k{width:110px;color:#7f9aab;font-size:17px;flex:0 0 auto}
   .row .v{flex:1 1 auto;min-width:0}
@@ -49,74 +83,108 @@
   .ok{color:#66d9a0}
   .bad{color:#ef5350}
 
-  .bar{display:flex;align-items:center;padding-top:8px}
-  .btn{font-size:21px;font-weight:600;padding:15px 44px;border-radius:11px;
+  .btn{font-size:19px;font-weight:600;padding:13px 20px;border-radius:11px;
     border:0;background:#00b8d4;color:#04222b;cursor:pointer;font-family:inherit}
   .btn:active{background:#0097ad}
   .btn[disabled]{background:#2b3d47;color:#6a8593;cursor:default}
-  .btn.ghost{background:#1b2833;color:#9fb6c4;border:1px solid #2e4150;margin-left:16px}
+  .btn.ghost{background:#1b2833;color:#9fb6c4;border:1px solid #2e4150}
   .btn.ghost:active{background:#243441}
-  .msg{margin-left:20px;font-size:17px}
+  /* 有未保存改动时才出现，红色提醒 */
+  .btn.save{background:#e53935;color:#fff}
+  .btn.save:active{background:#c62828}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>ov.dash 设置</h1>
-  <div class="sub" id="env">读取中…</div>
-
-  <div class="box">
-    <div class="box-h">
-      <div class="box-t">采集<span class="tag">全局</span></div>
+<div class="app">
+  <div class="rail">
+    <div class="rail-h">ov.dash<i id="ver">—</i></div>
+    <div class="tabs">
+      <div class="tab on" data-pane="screens">屏幕</div>
+      <div class="tab" data-pane="collect">采集</div>
+      <div class="tab" data-pane="http">接口</div>
+      <div class="tab" data-pane="about">关于</div>
     </div>
-    <div class="row">
-      <div class="k">刷新周期</div>
-      <div class="v">
-        <select id="refresh">
-          <option value="500">500 ms（每秒 2 次）</option>
-          <option value="1000">1000 ms（每秒 1 次）</option>
-          <option value="2000">2000 ms</option>
-          <option value="5000">5000 ms（省电）</option>
-        </select>
+    <div class="rail-b">
+      <button class="btn save" id="save" style="display:none">保存并应用</button>
+      <button class="btn ghost" id="close">关闭</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="pane on" id="pane-screens">
+      <div id="screens"></div>
+    </div>
+
+    <div class="pane" id="pane-collect">
+      <div class="box">
+        <div class="box-h">
+          <div class="box-t">采集<span class="tag">全局</span></div>
+        </div>
+        <div class="row">
+          <div class="k">刷新周期</div>
+          <div class="v"><span class="seg" id="refresh"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-http">
+      <div class="box">
+        <div class="box-h">
+          <div class="box-t">HTTP 接口<span class="tag">只读，默认关闭</span></div>
+        </div>
+        <div class="row">
+          <div class="k">启用</div>
+          <div class="v" id="http-en"></div>
+        </div>
+        <div class="row">
+          <div class="k">端口</div>
+          <div class="v"><button class="val" id="http-port">8787</button></div>
+        </div>
+        <div class="row">
+          <div class="k">地址</div>
+          <div class="v"><span class="url" id="http-url">—</span></div>
+        </div>
+        <div class="hint">接口：<b>/json</b> 全量快照，<b>/json?keys=SPEED,SOC</b> 只取指定字段，<b>/health</b> 探活。</div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-about">
+      <div class="box">
+        <div class="box-h">
+          <div class="box-t">关于<span class="tag">ov.dash</span></div>
+        </div>
+        <div class="row"><div class="k">版本</div><div class="v" id="ab-ver">—</div></div>
+        <div class="row"><div class="k">数据目录</div><div class="v"><span class="url" id="ab-root">—</span></div></div>
+        <div class="row"><div class="k">局域网 IP</div><div class="v"><span class="url" id="ab-ip">—</span></div></div>
+        <div class="row"><div class="k">无障碍</div><div class="v" id="ab-a11y">—</div></div>
       </div>
     </div>
   </div>
-
-  <div id="screens"></div>
-
-  <div class="box">
-    <div class="box-h">
-      <div class="box-t">HTTP 接口<span class="tag">只读，默认关闭</span></div>
-    </div>
-    <div class="row">
-      <div class="k">启用</div>
-      <div class="v" id="http-en"></div>
-    </div>
-    <div class="row">
-      <div class="k">端口</div>
-      <div class="v"><input id="http-port" type="number" min="1024" max="65535" step="1"></div>
-    </div>
-    <div class="row">
-      <div class="k">地址</div>
-      <div class="v"><span class="url" id="http-url">—</span></div>
-    </div>
-  </div>
-
-  <div class="bar">
-    <button class="btn" id="save">保存并应用</button>
-    <button class="btn ghost" id="close">关闭</button>
-    <span class="msg" id="msg"></span>
-  </div>
 </div>
+<div class="toast" id="toast"></div>
 
 <script>
 var info = null, cfg = null, pages = [];
+var dirty = false;
+
+/* 任一处改动 → 把红色的保存按钮叫出来；保存成功后收回 */
+function markDirty() {
+  if (dirty) return;
+  dirty = true;
+  document.getElementById('save').style.display = 'block';
+}
+
+function clearDirty() {
+  dirty = false;
+  document.getElementById('save').style.display = 'none';
+}
 
 function fullPath(h) {
   if (!h) return '';
   return h.charAt(0) === '/' ? h : (info.root + '/' + h);
 }
 
-/* 共享目录里的写相对路径（好搬），外面的一律绝对路径 */
+/* 数据目录里的写相对路径（好搬），外面的一律绝对路径 */
 function cfgPath(abs) {
   var pre = info.root + '/';
   return abs.indexOf(pre) === 0 ? abs.substring(pre.length) : abs;
@@ -129,7 +197,22 @@ function el(tag, cls, text) {
   return e;
 }
 
-function render() {
+/* 切 tab：只改显示，DOM 不重建，输入框的值和下拉选中态都不会丢 */
+function switchTab(name) {
+  var tabs = document.querySelectorAll('.tab');
+  for (var i = 0; i < tabs.length; i++) {
+    var on = tabs[i].getAttribute('data-pane') === name;
+    tabs[i].className = on ? 'tab on' : 'tab';
+  }
+  var panes = document.querySelectorAll('.pane');
+  for (var j = 0; j < panes.length; j++) {
+    var on2 = panes[j].id === 'pane-' + name;
+    panes[j].className = on2 ? 'pane on' : 'pane';
+  }
+}
+
+/* 只重建「屏幕」pane：扫完 U 盘补页面列表时会被再调一次 */
+function renderScreens() {
   var wrap = document.getElementById('screens');
   wrap.innerHTML = '';
 
@@ -140,29 +223,36 @@ function render() {
     var title = el('div', 'box-t', s.display === 0 ? '主屏' : ('副屏 ' + s.display));
     title.appendChild(el('span', 'tag', 'display ' + s.display));
     head.appendChild(title);
+    box.appendChild(head);
 
-    /* 显示模式三选一，替代原来的「启用 + 仅桌面显示」两个勾选：
+    /* 显示模式三选一：放进正文跟「页面」对齐，不占标题栏
        两者组合里有四种，但「关掉 + 仅桌面」没意义 */
     var mode = !s.enabled ? 'off' : (s.onlyOnDesktop ? 'desktop' : 'always');
-    var msel = document.createElement('select');
+    var mseg = el('span', 'seg');
     [['off', '关闭'], ['desktop', '仅桌面时显示'], ['always', '一直显示']].forEach(function (m) {
-      var o = el('option', null, m[1]);
-      o.value = m[0];
-      msel.appendChild(o);
+      var b = el('button', m[0] === mode ? 'on' : null, m[1]);
+      b.onclick = function () {
+        s.enabled = m[0] !== 'off';
+        s.onlyOnDesktop = m[0] === 'desktop';
+        var bs = mseg.getElementsByTagName('button');
+        for (var j = 0; j < bs.length; j++) {
+          bs[j].className = bs[j] === b ? 'on' : '';
+        }
+        markDirty();
+      };
+      mseg.appendChild(b);
     });
-    msel.value = mode;
-    msel.onchange = function () {
-      s.enabled = msel.value !== 'off';
-      s.onlyOnDesktop = msel.value === 'desktop';
-    };
-    head.appendChild(msel);
-    box.appendChild(head);
+    var mrow = el('div', 'row');
+    mrow.appendChild(el('div', 'k', '显示'));
+    var mv = el('div', 'v');
+    mv.appendChild(mseg);
+    mrow.appendChild(mv);
+    box.appendChild(mrow);
 
     var row = el('div', 'row');
     row.appendChild(el('div', 'k', '页面'));
     var v = el('div', 'v');
     var sel = document.createElement('select');
-    sel.style.width = '100%';
 
     var groups = {};
     pages.forEach(function (p) {
@@ -188,7 +278,7 @@ function render() {
       sel.appendChild(o2);
     }
     sel.value = cur;
-    sel.onchange = function () { s.html = cfgPath(sel.value); };
+    sel.onchange = function () { s.html = cfgPath(sel.value); markDirty(); };
     v.appendChild(sel);
 
     row.appendChild(v);
@@ -211,15 +301,31 @@ function mkCheck(text, on, cb) {
 /* HTTP 接口卡片：开关 + 端口，地址跟着 IP 和端口实时算 */
 function renderHttp() {
   var h = cfg.http;
+  if (!h.port) h.port = 8787;      /* 老配置里可能没有 http 段 */
   var box = document.getElementById('http-en');
   box.innerHTML = '';
-  box.appendChild(mkCheck('开启', h.enabled, function (v) { h.enabled = v; updUrl(); }));
+  box.appendChild(mkCheck('开启', h.enabled, function (v) { h.enabled = v; updUrl(); markDirty(); }));
 
-  var port = document.getElementById('http-port');
-  port.value = h.port || 8787;
-  port.oninput = function () { h.port = parseInt(port.value, 10) || 8787; updUrl(); };
+  var pbtn = document.getElementById('http-port');
+  pbtn.textContent = h.port;
+  pbtn.onclick = function () {
+    if (window.dash && dash.inputNumber) {
+      dash.inputNumber('HTTP 端口', String(h.port), 'onPortInput');
+    } else {
+      window.onPortInput(prompt('HTTP 端口', String(h.port)));
+    }
+  };
   updUrl();
 }
+
+/* 原生输入框回调：端口改了刷新地址显示 */
+window.onPortInput = function (v) {
+  var n = parseInt(v, 10);
+  if (!n || n < 1024 || n > 65535) return;
+  cfg.http.port = n;
+  renderHttp();
+  markDirty();
+};
 
 function updUrl() {
   var h = cfg.http, t = document.getElementById('http-url');
@@ -232,30 +338,55 @@ function updUrl() {
   }
 }
 
+function renderAbout() {
+  document.getElementById('ver').textContent = 'v' + (info.ver || '?');
+  document.getElementById('ab-ver').textContent = 'v' + (info.ver || '?');
+  document.getElementById('ab-root').textContent = info.root || '—';
+  document.getElementById('ab-ip').textContent = info.ip || '未连接局域网';
+  var a = document.getElementById('ab-a11y');
+  a.className = info.a11y ? 'ok' : 'warn';
+  a.textContent = info.a11y ? '已开启' : '未开启';
+}
+
+/* 刷新周期：选项就四个，直接铺开 */
+function renderRefresh() {
+  var seg = document.getElementById('refresh');
+  seg.innerHTML = '';
+  [500, 1000, 2000, 5000].forEach(function (v) {
+    var b = el('button', cfg.refresh === v ? 'on' : null, v + ' ms');
+    b.onclick = function () {
+      cfg.refresh = v;
+      var bs = seg.getElementsByTagName('button');
+      for (var j = 0; j < bs.length; j++) {
+        bs[j].className = bs[j] === b ? 'on' : '';
+      }
+      markDirty();
+    };
+    seg.appendChild(b);
+  });
+}
+
 function load() {
   try {
     info = JSON.parse(dash.info());
   } catch (e) {
-    document.getElementById('env').textContent = '读取失败：' + e;
+    document.getElementById('ab-root').textContent = '读取失败：' + e;
     return;
   }
   if (info.error) {
-    document.getElementById('env').textContent = '读取失败：' + info.error;
+    document.getElementById('ab-root').textContent = '读取失败：' + info.error;
     return;
   }
   cfg = JSON.parse(info.config || '{}');
   pages = [];
   if (!cfg.screens) cfg.screens = [];
   if (!cfg.http) cfg.http = { enabled: false, port: 8787 };
+  if (!cfg.refresh) cfg.refresh = 1000;
 
-  var env = document.getElementById('env');
-  env.innerHTML = '共享目录 <b>' + info.root + '</b>　·　IP <b>' + (info.ip || '无局域网 IP') + '</b>　·　无障碍 <b class="' +
-    (info.a11y ? 'ok' : 'warn') + '">' + (info.a11y ? '已开启' : '未开启') + '</b>' +
-    '　·　版本 <b>v' + (info.ver || '?') + '</b>';
-
-  document.getElementById('refresh').value = String(cfg.refresh || 1000);
+  renderRefresh();
   renderHttp();
-  render();
+  renderAbout();
+  renderScreens();
 
   /* 页面列表要扫 U 盘，可能很慢。先让首屏出来，稍后再补下拉项 */
   setTimeout(loadPages, 30);
@@ -267,27 +398,36 @@ function loadPages() {
   } catch (e) {
     pages = [];
   }
-  render();
+  renderScreens();
+}
+
+var tabs = document.querySelectorAll('.tab');
+for (var ti = 0; ti < tabs.length; ti++) {
+  tabs[ti].onclick = function () { switchTab(this.getAttribute('data-pane')); };
+}
+
+/* 飘一下就没的提示：1.6 秒后自动淡出 */
+var toastTimer = null;
+function toast(text, bad) {
+  var t = document.getElementById('toast');
+  t.textContent = (bad ? '✗  ' : '✓  ') + text;
+  t.className = bad ? 'toast show bad' : 'toast show';
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.className = 'toast'; }, 1600);
 }
 
 document.getElementById('save').onclick = function () {
-  var btn = this, msg = document.getElementById('msg');
+  var btn = this;
   btn.disabled = true;
-  msg.className = 'msg';
-  msg.textContent = '保存中…';
-
-  cfg.refresh = parseInt(document.getElementById('refresh').value, 10) || 1000;
-  if (cfg.http) cfg.http.port = parseInt(document.getElementById('http-port').value, 10) || 8787;
+  cfg.refresh = parseInt(cfg.refresh, 10) || 1000;
   var err = dash.save(JSON.stringify(cfg));
+  btn.disabled = false;
 
   if (err) {
-    msg.className = 'msg bad';
-    msg.textContent = '失败：' + err;
-    btn.disabled = false;
+    toast('保存失败：' + err, true);
   } else {
-    msg.className = 'msg ok';
-    msg.textContent = '已保存，点「关闭」即可看到效果';
-    setTimeout(function () { btn.disabled = false; }, 1200);
+    clearDirty();
+    toast('已保存');
   }
 };
 

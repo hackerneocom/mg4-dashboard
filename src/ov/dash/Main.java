@@ -2,14 +2,18 @@ package ov.dash;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.EditText;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -154,6 +158,34 @@ public class Main extends Activity {
             }
         }
 
+        /**
+         * 用原生输入框收数字。车机自带输入法（com.zone.hmi.ime.mainscreen）在 WebView
+         * 的 input 上会 ANR，换成原生 EditText 的 InputConnection 就正常。
+         */
+        @JavascriptInterface
+        public void inputNumber(final String title, final String value, final String cb) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    final EditText et = new EditText(Main.this);
+                    et.setInputType(InputType.TYPE_CLASS_NUMBER);
+                    et.setText(value == null ? "" : value);
+                    et.setSelection(et.getText().length());
+                    new AlertDialog.Builder(Main.this)
+                            .setTitle(title)
+                            .setView(et)
+                            .setPositiveButton("确定", new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface d, int w) {
+                                    jsCall(cb, et.getText().toString());
+                                }
+                            })
+                            .setNegativeButton("取消", null)
+                            .show();
+                }
+            });
+        }
+
         /** 关闭设置页：finish 掉 Activity，浮层由 onPause 的 ping 叫回来。 */
         @JavascriptInterface
         public void close() {
@@ -265,6 +297,19 @@ public class Main extends Activity {
      * 手机能访问到的局域网 IP。车机内部有一堆 172.31.x 的 eth/vlan 网卡（车载以太网），
      * 先枚举到就会拿到那些地址，所以必须优先挑 wlan，否则显示的地址手机根本连不上。
      */
+    /** 调页面里的全局函数，参数按 JSON 字符串转义。 */
+    private void jsCall(String fn, String arg) {
+        if (web == null || fn == null || fn.isEmpty()) {
+            return;
+        }
+        try {
+            web.evaluateJavascript("window." + fn + "&&window." + fn + "("
+                    + JSONObject.quote(arg) + ")", null);
+        } catch (Throwable t) {
+            Log.e(TAG, "jsCall fail: " + t);
+        }
+    }
+
     private String localIp() {
         String other = null;
         try {
