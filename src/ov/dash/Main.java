@@ -1,7 +1,9 @@
 package ov.dash;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Log;
@@ -30,6 +32,8 @@ import java.util.List;
 public class Main extends Activity {
 
     private static final String TAG = "OVDASH";
+    /** 定位权限请求码 */
+    private static final int REQ_LOC = 1001;
     /** 设置页是否在前台。Service 靠它决定主屏浮层让不让开。 */
     static volatile boolean visible;
     private WebView web;
@@ -49,6 +53,34 @@ public class Main extends Activity {
         web.addJavascriptInterface(new Bridge(), "dash");
         web.loadUrl("file:///android_asset/ui-settings.html");
         setContentView(web);
+
+        askLocation();
+    }
+
+    /** 设置页打开时查一次定位权限：被车机收走了就弹系统授权框。 */
+    private void askLocation() {
+        try {
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            Log.e(TAG, "ask location permission");
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC);
+        } catch (Throwable t) {
+            Log.e(TAG, "askLocation fail: " + t);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code != REQ_LOC) {
+            return;
+        }
+        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
+        Log.e(TAG, "location permission granted=" + ok);
     }
 
     @Override

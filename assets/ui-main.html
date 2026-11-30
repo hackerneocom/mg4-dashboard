@@ -200,10 +200,11 @@ function drawCompass(x, y, w, h) {
   /* ---- 轨迹：经纬度投影成米，整条路线自动缩放居中，北向上 ---- */
   var first = gpsFirst, last = gpsLast;
   if (!last) {
+    /* 权限被车机收回时这里就是唯一的提示，要能指导用户下一步动作 */
     ctx.textAlign = 'center';
-    ctx.font = '400 12px -apple-system, sans-serif';
-    ctx.fillStyle = 'rgba(120,190,215,.3)';
-    ctx.fillText('无定位数据', cx, cy + r + 36);
+    ctx.font = '500 15px -apple-system, "Noto Sans CJK SC", sans-serif';
+    ctx.fillStyle = 'rgba(255,167,38,.85)';
+    ctx.fillText('无定位 · 打开设置页授权', cx, cy + r + 36);
     return;
   }
 
