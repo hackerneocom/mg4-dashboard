@@ -29,11 +29,29 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
 
 /* ---- 胎压俯视图 ---- */
 #tire{position:absolute;left:664px;top:215px;width:220px;height:230px}
-#tire .cap{font-size:12px;letter-spacing:1px;color:rgba(230,251,255,.3)}
 #tire .body{position:absolute;left:62px;top:52px;width:96px;height:126px;
   border:1px solid rgba(34,211,238,.18);border-radius:6px;
-  display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;
+  display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;
+  -webkit-align-items:center;align-items:center;
   -webkit-justify-content:center;justify-content:center}
+/* 方向盘转角：数字 + 横向刻度，中间为回正位 */
+#tire .sticon{width:28px;height:28px;fill:none;
+  stroke:rgba(230,251,255,.5);stroke-width:1.6;
+  stroke-linecap:round;stroke-linejoin:round}
+#tire .stang{margin-top:6px;font-size:24px;font-weight:600;line-height:1;
+  letter-spacing:-.5px;color:#e6fbff}
+#tire .stbar{position:relative;margin-top:10px;width:90px;height:8px;
+  background:rgba(34,211,238,.10);border-radius:4px;overflow:hidden}
+/* 零位：中心线，跟电流条的零线一个意思 */
+#tire .stbar .z{position:absolute;left:50%;top:0;width:1px;height:100%;z-index:2;
+  margin-left:-.5px;background:rgba(230,251,255,.5)}
+/* 参考刻痕：±90°/±180°，位置由 JS 按同一映射算 */
+#tire .stbar .tk{position:absolute;top:1px;width:1px;height:6px;z-index:3;
+  margin-left:-.5px;background:rgba(230,251,255,.26)}
+/* 填充：从中心向左右延伸。右打青，左打琥珀 */
+#tire .stbar i{position:absolute;top:0;left:50%;width:0;height:100%;z-index:1;
+  border-radius:4px;background:#22d3ee;
+  transition:width .18s ease,left .18s ease,background .25s linear,box-shadow .25s linear}
 #tire .wheel{position:absolute;width:60px;height:62px;border-radius:8px;
   background:rgba(34,211,238,.07);border:1px solid rgba(34,211,238,.28);
   display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;
@@ -46,8 +64,14 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
 #tire .wheel.rr{right:0;bottom:0}
 #tire .wheel b{font-size:24px;font-weight:600;line-height:1;letter-spacing:-.5px;
   color:#e6fbff}
-#tire .wheel span{font-size:14px;line-height:1;letter-spacing:1.2px;
+#tire .wheel span{display:-webkit-flex;display:flex;width:100%;
+  -webkit-justify-content:space-between;justify-content:space-between;
+  -webkit-align-items:baseline;align-items:baseline;
+  padding:0 7px;box-sizing:border-box;
+  font-size:14px;line-height:1;letter-spacing:1.2px;
   color:rgba(230,251,255,.45)}
+#tire .wheel span i{font-style:normal;font-size:11px;letter-spacing:0;
+  color:rgba(230,251,255,.26)}
 #tire .wheel.bad{border-color:rgba(251,113,133,.75);background:rgba(251,113,133,.10)}
 #tire .wheel.warn{border-color:rgba(251,191,36,.7);background:rgba(251,191,36,.08)}
 
@@ -117,11 +141,15 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
 
   <!-- 胎压：俯视图，四个轮子对应实际位置。单位 kPa，推荐 250 -->
   <div id="tire">
-    <div class="body"><span class="cap">kPa</span></div>
-    <div class="wheel fl"><b id="tfl">--</b><span>FL</span></div>
-    <div class="wheel fr"><b id="tfr">--</b><span>FR</span></div>
-    <div class="wheel rl"><b id="trl">--</b><span>RL</span></div>
-    <div class="wheel rr"><b id="trr">--</b><span>RR</span></div>
+    <div class="body">
+      <svg class="sticon" id="sticon" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="6"/><path d="M3.5 12h17"/><circle cx="12" cy="12" r="2.2"/></svg>
+      <span class="stang" id="stang">--</span>
+      <span class="stbar" id="stbar"><i id="stfill"></i><span class="z"></span></span>
+    </div>
+    <div class="wheel fl"><b id="tfl">--</b><span>FL<i>kPa</i></span></div>
+    <div class="wheel fr"><b id="tfr">--</b><span>FR<i>kPa</i></span></div>
+    <div class="wheel rl"><b id="trl">--</b><span>RL<i>kPa</i></span></div>
+    <div class="wheel rr"><b id="trr">--</b><span>RR<i>kPa</i></span></div>
   </div>
 
   <!-- 电流：零线上下双向，向上放电 / 向下回收 -->
@@ -144,6 +172,11 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
   var CX = 300, CY = 330, R = 196;
   var A0 = Math.PI * 0.75, SWEEP = Math.PI * 1.5;
   var TICKS = 60;
+  /* 方向盘转角：满量程 ±510°。右打青、左打琥珀，跟电流条同一套视觉；
+     ST_EXP 小于 1 为非线性：小角度放大，大角度压缩 */
+  var ST_MAX = 510, ST_EXP = 0.4;
+  var ST_R = {c:'#22d3ee', g:'linear-gradient(to right,#0891b2,#22d3ee)', sh:'0 0 10px rgba(34,211,238,.75)'};
+  var ST_L = {c:'#fbbf24', g:'linear-gradient(to left,#b45309,#fbbf24)',  sh:'0 0 10px rgba(251,191,36,.75)'};
   /* 电流告警阈值（A）：≤WARN 青色，WARN~HOT 琥珀，>HOT 红 */
   var AMP_WARN = 60, AMP_HOT = 120;
 
@@ -182,6 +215,22 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
   var mTitle = document.getElementById('mtitle');
   var mArtist = document.getElementById('martist');
   var mPlay = document.getElementById('mplay');
+  var stEl = document.getElementById('stang');
+  var stFill = document.getElementById('stfill');
+  var stIcon = document.getElementById('sticon');
+  var stBar = document.getElementById('stbar');
+
+  /* 转角 → 横条半边百分比（0~50）：非线性，小角度放大 */
+  function stPct(a) {
+    return Math.pow(Math.min(Math.abs(a), ST_MAX) / ST_MAX, ST_EXP) * 50;
+  }
+  /* 参考刻痕：±90° / ±180°，跟填充用同一套映射 */
+  [-180, -90, 90, 180].forEach(function (a) {
+    var t = document.createElement('b');
+    t.className = 'tk';
+    t.style.left = (a < 0 ? 50 - stPct(a) : 50 + stPct(a)) + '%';
+    stBar.appendChild(t);
+  });
 
   function hue() { return 186 + f * 26; }
 
@@ -272,6 +321,27 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
     spdTgt = v;   /* 车速只驱动外圈刻度与弧 */
     spdEl.textContent = (d.IPK_TRIPMETER_TRIP1 == null || isNaN(d.IPK_TRIPMETER_TRIP1))
       ? '--' : Number(d.IPK_TRIPMETER_TRIP1).toFixed(1);
+
+    /* 方向盘转角：±510° 满量程，填充条从中心向左右延伸，颜色区分左右 */
+    var st = d.PILOT_STEERING_ANGLE;
+    if (st != null && !isNaN(st)) {
+      st = Number(st);
+      var dead = Math.abs(st) < 4;            /* 回正死区，避免中心反复闪色 */
+      var w = stPct(st);
+      var col = st < 0 ? ST_L : ST_R;
+      stEl.textContent = (st > 0 ? '+' : '') + Math.round(st) + '°';
+      stEl.style.color = dead ? '#e6fbff' : col.c;
+      stIcon.style.stroke = dead ? 'rgba(230,251,255,.5)' : col.c;
+      stFill.style.left = (st < 0 ? 50 - w : 50) + '%';
+      stFill.style.width = w + '%';
+      stFill.style.background = col.g;
+      stFill.style.boxShadow = dead ? 'none' : col.sh;
+    } else {
+      stEl.textContent = '--';
+      stEl.style.color = '#e6fbff';
+      stIcon.style.stroke = 'rgba(230,251,255,.5)';
+      stFill.style.width = '0%';
+    }
 
     if (d.BMS_SOC_PERCENT != null) {
       socTgt = Number(d.BMS_SOC_PERCENT);   /* 只用来驱动内圈电量环 */

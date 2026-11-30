@@ -163,6 +163,9 @@ def mock(slot, tick, speed=None, soc=None, desktop=True, aec=None):
     d["DOOR_OPEN_COND"] = 0
     d["DOOR_LOCK_STATUS"] = 1
 
+    # 方向盘转角：慢慢左右摆动，方便看副屏胎压块里那个刻度条
+    d["PILOT_STEERING_ANGLE"] = round(math.sin(sim_t / 16.0) * 500, 1)
+
     # 电压随负载轻微浮动；电流默认来自行程曲线
     volt = round(398 + math.sin(sim_t / 40) * 3, 1)
     d["BMS_DISP_PACK_VOL_ORG"] = volt
