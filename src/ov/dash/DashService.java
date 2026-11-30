@@ -701,10 +701,9 @@ public class DashService extends Service {
                 } else {
                     String top = currentTop();
                     for (ScreenCtx c : screens) {
-                        if (!c.cfg.onlyOnDesktop) {
-                            continue;
-                        }
-                        setScreenVisible(c, c.cfg.launcherPkg.equals(top));
+                        /* onlyOnDesktop 跟桌面走；其余屏必须显式恢复，
+                           否则被设置页隐藏后就回不来了（Main.visible 分支无条件藏 display 0） */
+                        setScreenVisible(c, c.cfg.onlyOnDesktop ? c.cfg.launcherPkg.equals(top) : true);
                     }
                 }
             } catch (Throwable t) {

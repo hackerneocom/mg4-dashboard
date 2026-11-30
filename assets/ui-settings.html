@@ -31,6 +31,8 @@
     background:#1b2833;color:#d8e6ee;border:1px solid #2e4150;
     font-family:inherit;min-width:220px;max-width:100%}
   select:focus{outline:1px solid #00b8d4}
+  /* 卡片标题栏里的显示模式下拉，比正文里的窄一点 */
+  .box-h select{min-width:0;padding:7px 12px;font-size:17px}
 
   input[type=number]{font-size:19px;padding:9px 14px;border-radius:9px;
     background:#1b2833;color:#d8e6ee;border:1px solid #2e4150;
@@ -139,10 +141,21 @@ function render() {
     title.appendChild(el('span', 'tag', 'display ' + s.display));
     head.appendChild(title);
 
-    var chks = el('div');
-    chks.appendChild(mkCheck('启用', s.enabled, function (v) { s.enabled = v; }));
-    chks.appendChild(mkCheck('仅桌面显示', s.onlyOnDesktop, function (v) { s.onlyOnDesktop = v; }));
-    head.appendChild(chks);
+    /* 显示模式三选一，替代原来的「启用 + 仅桌面显示」两个勾选：
+       两者组合里有四种，但「关掉 + 仅桌面」没意义 */
+    var mode = !s.enabled ? 'off' : (s.onlyOnDesktop ? 'desktop' : 'always');
+    var msel = document.createElement('select');
+    [['off', '关闭'], ['desktop', '仅桌面时显示'], ['always', '一直显示']].forEach(function (m) {
+      var o = el('option', null, m[1]);
+      o.value = m[0];
+      msel.appendChild(o);
+    });
+    msel.value = mode;
+    msel.onchange = function () {
+      s.enabled = msel.value !== 'off';
+      s.onlyOnDesktop = msel.value === 'desktop';
+    };
+    head.appendChild(msel);
     box.appendChild(head);
 
     var row = el('div', 'row');
