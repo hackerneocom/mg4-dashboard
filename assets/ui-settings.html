@@ -32,6 +32,12 @@
     font-family:inherit;min-width:220px;max-width:100%}
   select:focus{outline:1px solid #00b8d4}
 
+  input[type=number]{font-size:19px;padding:9px 14px;border-radius:9px;
+    background:#1b2833;color:#d8e6ee;border:1px solid #2e4150;
+    font-family:inherit;width:150px}
+  input[type=number]:focus{outline:1px solid #00b8d4}
+  .url{font-size:17px;color:#8fb8cc;word-break:break-all}
+
   .row{display:flex;align-items:center;margin-bottom:14px}
   .row:last-child{margin-bottom:0}
   .row .k{width:110px;color:#7f9aab;font-size:17px;flex:0 0 auto}
@@ -74,6 +80,24 @@
   </div>
 
   <div id="screens"></div>
+
+  <div class="box">
+    <div class="box-h">
+      <div class="box-t">HTTP 接口<span class="tag">只读，默认关闭</span></div>
+    </div>
+    <div class="row">
+      <div class="k">启用</div>
+      <div class="v" id="http-en"></div>
+    </div>
+    <div class="row">
+      <div class="k">端口</div>
+      <div class="v"><input id="http-port" type="number" min="1024" max="65535" step="1"></div>
+    </div>
+    <div class="row">
+      <div class="k">地址</div>
+      <div class="v"><span class="url" id="http-url">—</span></div>
+    </div>
+  </div>
 
   <div class="bar">
     <button class="btn" id="save">保存并应用</button>
@@ -171,6 +195,30 @@ function mkCheck(text, on, cb) {
   return l;
 }
 
+/* HTTP 接口卡片：开关 + 端口，地址跟着 IP 和端口实时算 */
+function renderHttp() {
+  var h = cfg.http;
+  var box = document.getElementById('http-en');
+  box.innerHTML = '';
+  box.appendChild(mkCheck('开启', h.enabled, function (v) { h.enabled = v; updUrl(); }));
+
+  var port = document.getElementById('http-port');
+  port.value = h.port || 8787;
+  port.oninput = function () { h.port = parseInt(port.value, 10) || 8787; updUrl(); };
+  updUrl();
+}
+
+function updUrl() {
+  var h = cfg.http, t = document.getElementById('http-url');
+  if (!h.enabled) {
+    t.textContent = '已关闭';
+  } else if (!info.ip) {
+    t.textContent = '未连接局域网，外部无法访问';
+  } else {
+    t.textContent = 'http://' + info.ip + ':' + h.port + '/json';
+  }
+}
+
 function load() {
   try {
     info = JSON.parse(dash.info());
@@ -185,6 +233,7 @@ function load() {
   cfg = JSON.parse(info.config || '{}');
   pages = [];
   if (!cfg.screens) cfg.screens = [];
+  if (!cfg.http) cfg.http = { enabled: false, port: 8787 };
 
   var env = document.getElementById('env');
   env.innerHTML = '共享目录 <b>' + info.root + '</b>　·　IP <b>' + (info.ip || '无局域网 IP') + '</b>　·　无障碍 <b class="' +
@@ -192,6 +241,7 @@ function load() {
     '　·　版本 <b>v' + (info.ver || '?') + '</b>';
 
   document.getElementById('refresh').value = String(cfg.refresh || 1000);
+  renderHttp();
   render();
 
   /* 页面列表要扫 U 盘，可能很慢。先让首屏出来，稍后再补下拉项 */
@@ -214,6 +264,7 @@ document.getElementById('save').onclick = function () {
   msg.textContent = '保存中…';
 
   cfg.refresh = parseInt(document.getElementById('refresh').value, 10) || 1000;
+  if (cfg.http) cfg.http.port = parseInt(document.getElementById('http-port').value, 10) || 8787;
   var err = dash.save(JSON.stringify(cfg));
 
   if (err) {
