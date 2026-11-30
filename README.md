@@ -238,12 +238,16 @@ dev/push-page.sh assets/ui-main.html
 ## 广播
 
 ```bash
-adb shell am broadcast -a ov.dash.reload   # 重载配置和页面
+adb shell am broadcast -a ov.dash.reload   # 重载配置和页面（重建所有 WebView）
+adb shell am broadcast -a ov.dash.config   # 只热更新 refresh / topCheckMs / http，不碰 WebView
 adb shell am broadcast -a ov.dash.stop     # 停止服务
 adb shell am broadcast -a ov.dash.check    # 重新判定浮层显隐（设置页自己用）
 adb shell am broadcast -a ov.dash.json     # 打印当前 JSON
 adb shell am broadcast -a ov.dash.media    # 打印媒体/前台状态
 ```
+
+`ov.dash.config` 是给「改刷新周期」「改接口端口」这类改动用的：只把标量字段搬到运行中的配置上，
+页面不重载，曲线和轨迹不会丢。设置页保存时会自己选：改了「屏幕」就发 `reload`，只改采集/接口就发 `config`。
 
 还有几个开发用的：`ov.dash.probe`（枚举 binder pool）、`ov.dash.scan`（扫全部 key）、
 `ov.dash.top`（打印前台包名）、`ov.dash.mc`（强制刷媒体）。

@@ -197,14 +197,18 @@ public class Main extends Activity {
             });
         }
 
-        /** 存盘并让服务重载。返回空串表示成功，否则是错误信息。 */
+        /**
+         * 写配置并通知服务。返回空串表示成功，否则是错误信息。
+         * full=true 重建所有屏（改了显示模式/页面）；false 只热更新标量（刷新周期/端口）。
+         */
         @JavascriptInterface
-        public String save(String json) {
+        public String save(String json, boolean full) {
             try {
                 File f = new File(Paths.root(Main.this), "config.json");
                 Config.parse(new JSONObject(json)).save(f);
-                sendBroadcast(new Intent(DashService.ACTION_RELOAD).setPackage(getPackageName()));
-                Log.e(TAG, "settings saved -> " + f);
+                String act = full ? DashService.ACTION_RELOAD : DashService.ACTION_CONFIG;
+                sendBroadcast(new Intent(act).setPackage(getPackageName()));
+                Log.e(TAG, "settings saved (" + (full ? "full" : "light") + ") -> " + f);
                 return "";
             } catch (Throwable t) {
                 Log.e(TAG, "settings save fail: " + t);

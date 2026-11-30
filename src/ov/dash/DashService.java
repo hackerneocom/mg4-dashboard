@@ -66,6 +66,8 @@ public class DashService extends Service {
     private static final String TAG = "OVDASH";
     static final String ACTION_STOP = "ov.dash.stop";
     static final String ACTION_RELOAD = "ov.dash.reload";
+    /** 轻量重载：只更新标量配置（refresh / topCheckMs / http），不重建 WebView。 */
+    static final String ACTION_CONFIG = "ov.dash.config";
     static final String ACTION_PROBE = "ov.dash.probe";
     static final String ACTION_SCAN = "ov.dash.scan";
     static final String ACTION_TOP = "ov.dash.top";
@@ -144,6 +146,8 @@ public class DashService extends Service {
                 stopSelf();
             } else if (ACTION_RELOAD.equals(a)) {
                 reloadAll();
+            } else if (ACTION_CONFIG.equals(a)) {
+                applyConfigLight();
             } else if (ACTION_CHECK.equals(a)) {
                 handler.post(topChecker);
             } else if (ACTION_PROBE.equals(a)) {
@@ -285,6 +289,7 @@ public class DashService extends Service {
     private IntentFilter filter() {
         IntentFilter f = new IntentFilter(ACTION_STOP);
         f.addAction(ACTION_RELOAD);
+        f.addAction(ACTION_CONFIG);
         f.addAction(ACTION_PROBE);
         f.addAction(ACTION_SCAN);
         f.addAction(ACTION_TOP);
@@ -473,6 +478,25 @@ public class DashService extends Service {
         copyMissingAssets();
         buildScreens();
         startHttp();
+    }
+
+    /**
+     * 轻量重载：只把标量字段搬到运行中的 cfg 上，不碰 screens。
+     * 改刷新周期或 HTTP 端口时用这个，否则会把主屏曲线和轨迹一起清掉。
+     */
+    private void applyConfigLight() {
+        Config fresh = Config.load(cfgFile);
+        boolean httpChanged = fresh.httpEnabled != cfg.httpEnabled
+                || fresh.httpPort != cfg.httpPort;
+        cfg.refresh = fresh.refresh;
+        cfg.topCheckMs = fresh.topCheckMs;
+        cfg.httpEnabled = fresh.httpEnabled;
+        cfg.httpPort = fresh.httpPort;
+        if (httpChanged) {
+            startHttp();
+        }
+        Log.e(TAG, "light config: refresh=" + cfg.refresh
+                + " http=" + cfg.httpEnabled + ":" + cfg.httpPort);
     }
 
     /** 起停只读 HTTP 接口：配置变了就重开；端口被占只记日志，不影响其它功能。 */

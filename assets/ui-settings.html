@@ -191,17 +191,16 @@
 
 <script>
 var info = null, cfg = null, pages = [];
-var dirty = false;
+/* 按 tab 记脏：屏幕改了必须重建 WebView，其余两项只热更新标量 */
+var dirty = { screens: false, collect: false, http: false };
 
-/* 任一处改动 → 把红色的保存按钮叫出来；保存成功后收回 */
-function markDirty() {
-  if (dirty) return;
-  dirty = true;
+function markDirty(tab) {
+  dirty[tab] = true;
   document.getElementById('save').style.display = 'block';
 }
 
 function clearDirty() {
-  dirty = false;
+  dirty = { screens: false, collect: false, http: false };
   document.getElementById('save').style.display = 'none';
 }
 
@@ -301,7 +300,7 @@ function renderScreens() {
         for (var j = 0; j < bs.length; j++) {
           bs[j].className = bs[j] === b ? 'on' : '';
         }
-        markDirty();
+        markDirty('screens');
       };
       mseg.appendChild(b);
     });
@@ -323,7 +322,7 @@ function renderScreens() {
       openSheet('选择页面', cur, function (path) {
         s.html = cfgPath(path);
         pbtn.textContent = cfgPath(path);
-        markDirty();
+        markDirty('screens');
       });
     };
     v.appendChild(pbtn);
@@ -351,7 +350,7 @@ function renderHttp() {
   if (!h.port) h.port = 8787;      /* 老配置里可能没有 http 段 */
   var box = document.getElementById('http-en');
   box.innerHTML = '';
-  box.appendChild(mkCheck('开启', h.enabled, function (v) { h.enabled = v; updUrl(); markDirty(); }));
+  box.appendChild(mkCheck('开启', h.enabled, function (v) { h.enabled = v; updUrl(); markDirty('http'); }));
 
   var pbtn = document.getElementById('http-port');
   pbtn.textContent = h.port;
@@ -371,7 +370,7 @@ window.onPortInput = function (v) {
   if (!n || n < 1024 || n > 65535) return;
   cfg.http.port = n;
   renderHttp();
-  markDirty();
+  markDirty('http');
 };
 
 function updUrl() {
@@ -407,7 +406,7 @@ function renderRefresh() {
       for (var j = 0; j < bs.length; j++) {
         bs[j].className = bs[j] === b ? 'on' : '';
       }
-      markDirty();
+      markDirty('collect');
     };
     seg.appendChild(b);
   });
@@ -469,7 +468,7 @@ document.getElementById('save').onclick = function () {
   var btn = this;
   btn.disabled = true;
   cfg.refresh = parseInt(cfg.refresh, 10) || 1000;
-  var err = dash.save(JSON.stringify(cfg));
+  var err = dash.save(JSON.stringify(cfg), dirty.screens);
   btn.disabled = false;
 
   if (err) {
