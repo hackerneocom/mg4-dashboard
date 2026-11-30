@@ -49,8 +49,10 @@ var drivingSec = 0;           /* 行车时长（秒） */
 var inTemp = 0, outTemp = 0;  /* 车内 IACINCARTEM / 车外 OUTSIDE_TEP */
 
 var SERIES = [
-  { key: 'speed',   name: '车速', min: 0,   max: 180, unit: 'km/h', c: '0,229,255', dec: 0 },
-  { key: 'current', name: '电流', min: -50, max: 200, unit: 'A',    c: '0,255,168', dec: 1 }
+  { key: 'speed',   name: '车速', min: 0,   max: 150, unit: 'km/h', c: '0,229,255', dec: 0,
+    refs: [60, 120] },
+  { key: 'current', name: '电流', min: -60, max: 160, unit: 'A',    c: '0,255,168', dec: 1,
+    refs: [0, 100], zero: 0 }
 ];
 
 /* canvas 2d 在 Chrome 83 没有 roundRect，手画 */
@@ -115,10 +117,21 @@ function drawSeries(s, x, y, w, h) {
              x + w - 20, y + h - 14, 'right');
   }
 
-  /* 中线 */
-  ctx.strokeStyle = 'rgba(255,255,255,.05)';
+  /* 参考线：按量程映射，零线略亮。刻度贴右侧，够淡不抢曲线 */
   ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(inX, mid); ctx.lineTo(inX + inW, mid); ctx.stroke();
+  ctx.font = '500 13px -apple-system, "Noto Sans CJK SC", sans-serif';
+  for (var k = 0; k < s.refs.length; k++) {
+    var rv = s.refs[k];
+    var rt = (rv - s.min) / (s.max - s.min);
+    if (rt < 0 || rt > 1) continue;
+    var ry = mid + half - rt * half * 2;
+    var isZero = s.zero === rv;
+    ctx.strokeStyle = isZero ? 'rgba(255,255,255,.15)' : 'rgba(255,255,255,.06)';
+    ctx.beginPath(); ctx.moveTo(inX, ry); ctx.lineTo(inX + inW, ry); ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillStyle = isZero ? 'rgba(255,255,255,.40)' : 'rgba(255,255,255,.22)';
+    ctx.fillText(rv, x + w - 10, ry + 4.5);
+  }
 
   if (samples.length < 2) return;
 
