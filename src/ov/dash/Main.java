@@ -130,7 +130,9 @@ public class Main extends Activity {
             try {
                 JSONObject o = new JSONObject();
                 o.put("root", Paths.root(Main.this).getAbsolutePath());
-                o.put("ip", localIp());
+                String ip = localIp();
+                Log.e(TAG, "localIp=" + ip);
+                o.put("ip", ip);
                 o.put("a11y", a11yOn());
                 o.put("ver", verName());
                 o.put("config", readConfigText());
@@ -259,7 +261,12 @@ public class Main extends Activity {
         }
     }
 
+    /**
+     * 手机能访问到的局域网 IP。车机内部有一堆 172.31.x 的 eth/vlan 网卡（车载以太网），
+     * 先枚举到就会拿到那些地址，所以必须优先挑 wlan，否则显示的地址手机根本连不上。
+     */
     private String localIp() {
+        String other = null;
         try {
             Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
             while (nis.hasMoreElements()) {
@@ -267,18 +274,41 @@ public class Main extends Activity {
                 if (!ni.isUp() || ni.isLoopback()) {
                     continue;
                 }
-                Enumeration<InetAddress> addrs = ni.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress a = addrs.nextElement();
-                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) {
-                        return a.getHostAddress();
-                    }
+                String ip = firstV4(ni);
+                if (ip == null) {
+                    continue;
+                }
+                String n = ni.getName().toLowerCase();
+                if (n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan")) {
+                    return ip;
+                }
+                if (other == null && !internalNic(n)) {
+                    other = ip;
                 }
             }
-        } catch (Throwable ignore) {
-            // 没网时返回空串
+        } catch (Throwable t) {
+            Log.e(TAG, "localIp fail: " + t);
         }
-        return "";
+        return other == null ? "" : other;
+    }
+
+    private static String firstV4(NetworkInterface ni) {
+        Enumeration<InetAddress> addrs = ni.getInetAddresses();
+        while (addrs.hasMoreElements()) {
+            InetAddress a = addrs.nextElement();
+            if (a instanceof Inet4Address && a.isSiteLocalAddress()) {
+                return a.getHostAddress();
+            }
+        }
+        return null;
+    }
+
+    /** 车机内部网卡 / 蜂窝：不作为对外地址展示。 */
+    private static boolean internalNic(String n) {
+        return n.startsWith("eth") || n.startsWith("vlan") || n.startsWith("rmnet")
+                || n.startsWith("ccmni") || n.startsWith("pdp") || n.startsWith("wwan")
+                || n.startsWith("clat") || n.startsWith("sit") || n.startsWith("tun")
+                || n.startsWith("dummy");
     }
 
     private boolean a11yOn() {
