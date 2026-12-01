@@ -44,9 +44,9 @@ final class Updater {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                /* 前置条件：没 WiFi 下载不了；adbd 没起也装不了。任一不满足就直接报错。 */
-                if (!wifiOn(ctx)) {
-                    say(cb, "未连接 WiFi，无法检查更新", true);
+                /* 前置条件：没网下载不了；adbd 没起也装不了。任一不满足就直接报错。 */
+                if (!online(ctx)) {
+                    say(cb, "无网络连接，无法检查更新", true);
                     return;
                 }
                 if (!AdbShell.reachable()) {
@@ -85,8 +85,11 @@ final class Updater {
         }, "ovdash-update").start();
     }
 
-    /** 当前是否有 WiFi 连接（车机唯一的上网通道）。 */
-    private static boolean wifiOn(Context ctx) {
+    /**
+     * 当前有没有能上网的网络。不限定 WiFi —— 车机有 4G 模块，
+     * 没连热点时走蜂窝一样能下载。
+     */
+    private static boolean online(Context ctx) {
         try {
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
                     ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -98,9 +101,10 @@ final class Updater {
                 return false;
             }
             android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
-            return c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+            return c != null
+                    && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
         } catch (Throwable t) {
-            Log.e(TAG, "wifiOn fail: " + t);
+            Log.e(TAG, "online fail: " + t);
             return true;
         }
     }
