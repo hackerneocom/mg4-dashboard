@@ -90,6 +90,32 @@
   .btn.ghost{background:#1b2833;color:#9fb6c4;border:1px solid #2e4150}
   .btn.ghost:active{background:#243441}
 
+  /* 这一行开关在前、地址在后 */
+  .ver-v .sw{margin-left:0}
+  .ver-v .url{margin-left:16px}
+
+  /* 微信那种滑动开关 */
+  .sw{position:relative;display:inline-block;width:54px;height:31px;margin-left:18px;
+    -webkit-flex:0 0 auto;flex:0 0 auto;cursor:pointer}
+  .sw input{display:none}
+  .sw i{position:absolute;left:0;top:0;right:0;bottom:0;border-radius:16px;
+    background:#2b3d47;transition:background .2s linear}
+  .sw i:after{content:'';position:absolute;left:3px;top:3px;width:25px;height:25px;
+    border-radius:50%;background:#8fa6b4;
+    transition:-webkit-transform .2s ease,background .2s linear;
+    transition:transform .2s ease,background .2s linear}
+  .sw input:checked+i{background:#00b8d4}
+  .sw input:checked+i:after{-webkit-transform:translateX(23px);transform:translateX(23px);
+    background:#fff}
+  .sw input:disabled+i{opacity:.45}
+
+  /* 小号按钮：关于页里 ADB 开关用 */
+  .mini{margin-left:16px;padding:7px 18px;border-radius:8px;font-size:15px;
+    font-family:inherit;border:1px solid #2e4150;background:#1b2833;
+    color:#9fb6c4;cursor:pointer}
+  .mini:active{background:#243441}
+  .mini[disabled]{opacity:.5}
+
   /* 检查更新：右侧一枚带图标的胶囊按钮 */
   .ver-v{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center}
   .upd{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;
@@ -220,7 +246,7 @@
 <body>
 <div class="app">
   <div class="rail">
-    <div class="rail-h">ov.dash<i id="ver">—</i></div>
+    <div class="rail-h">悬浮仪表盘<i id="ver">—</i></div>
     <div class="tabs">
       <div class="tab on" data-pane="trips">行程</div>
       <div class="tab" data-pane="config">配置</div>
@@ -353,7 +379,7 @@
           </div>
           <div class="row">
             <div class="k">端口</div>
-            <div class="v"><button class="val" id="http-port">8787</button></div>
+            <div class="v"><button class="val" id="http-port">8090</button></div>
           </div>
           <div class="row">
             <div class="k">地址</div>
@@ -364,12 +390,14 @@
         <div class="box">
           <div class="box-h"><div class="box-t">接口<span class="tag">JSON</span></div></div>
           <div class="api">
+            <div class="api-r"><code>/</code><span>安装页面</span></div>
             <div class="api-r"><code>/json</code><span>全部字段的当前快照</span></div>
             <div class="api-r"><code>/json?keys=A,B</code><span>仅返回指定字段</span></div>
-            <div class="api-r"><code>/health</code><span>服务状态与数据新鲜度</span></div>
+            <div class="api-r"><code>/health</code><span>运行状态</span></div>
             <div class="api-r"><code>/trips?page=&amp;size=</code><span>行程记录，分页</span></div>
             <div class="api-r"><code>/trips/{id}?step=</code><span>单段行程汇总与曲线采样</span></div>
             <div class="api-r"><code>/stats?days=</code><span>按日聚合统计</span></div>
+            <div class="api-r"><code>/config</code><span>运行配置</span></div>
             <div class="api-r"><code>/db</code><span>下载行程数据库快照</span></div>
           </div>
         </div>
@@ -379,7 +407,7 @@
     <!-- ============ 关于 ============ -->
     <div class="pane" id="pane-about">
       <div class="box">
-        <div class="box-h"><div class="box-t">关于<span class="tag">MGx 车机仪表盘</span></div></div>
+        <div class="box-h"><div class="box-t">关于<span class="tag">悬浮仪表盘</span></div></div>
         <div class="row">
           <div class="k">版本</div>
           <div class="v ver-v"><span id="ab-ver">—</span>
@@ -391,9 +419,16 @@
         <div class="row"><div class="k">源码</div><div class="v"><span class="url">https://github.com/kicer/mg4-dashboard</span></div></div>
         <div class="row"><div class="k">数据目录</div><div class="v"><span class="url" id="ab-root">—</span></div></div>
         <div class="row"><div class="k">行程库</div><div class="v"><span class="url" id="ab-db">—</span></div></div>
-        <div class="row"><div class="k">局域网 IP</div><div class="v"><span class="url" id="ab-ip">—</span></div></div>
-        <div class="row"><div class="k">无障碍</div><div class="v" id="ab-a11y">—</div></div>
-        <div class="row"><div class="k">ADB 5555</div><div class="v" id="ab-adb">—</div></div>
+        <div class="row">
+          <div class="k">应用权限</div>
+          <div class="v ver-v"><span id="ab-perm">—</span>
+            <button class="mini" id="btn-perm">一键修复</button></div>
+        </div>
+        <div class="row">
+          <div class="k">ADB服务</div>
+          <div class="v ver-v"><label class="sw"><input type="checkbox" id="sw-adb"><i></i></label>
+            <span class="url" id="ab-adb">—</span></div>
+        </div>
       </div>
     </div>
   </div>
@@ -473,6 +508,14 @@ function switchTab(name) {
     panes[j].className = on2 ? 'pane on' : 'pane';
   }
   if (name === 'trips') loadTrips();
+  if (name === 'about') {
+    renderAdb();
+    /* 每次进来都重新查一遍，不复用上次的结果 */
+    var pe = document.getElementById('ab-perm');
+    pe.className = 'warn';
+    pe.textContent = '检查中…';
+    dash.permRefresh();
+  }
 }
 
 /* ---------- 底部抽屉 ---------- */
@@ -603,7 +646,7 @@ function renderConfig() {
 
   var en = document.getElementById('trip-en');
   en.innerHTML = '';
-  en.appendChild(mkCheck('记录行程', cfg.trip.enabled, function (v) {
+  en.appendChild(mkSwitch(cfg.trip.enabled, function (v) {
     cfg.trip.enabled = v;
     markDirty();
   }));
@@ -625,10 +668,10 @@ function renderConfig() {
 /* ---------- 接口页 ---------- */
 function renderHttp() {
   var h = cfg.http;
-  if (!h.port) h.port = 8787;
+  if (!h.port) h.port = 8090;
   var box = document.getElementById('http-en');
   box.innerHTML = '';
-  box.appendChild(mkCheck('开启', h.enabled, function (v) {
+  box.appendChild(mkSwitch(h.enabled, function (v) {
     h.enabled = v;
     updUrl();
     markDirty();
@@ -665,14 +708,15 @@ window.onPortInput = function (v) {
   markDirty();
 };
 
-function mkCheck(text, on, cb) {
-  var l = el('label', 'chk');
+/* 滑动开关，返回 label 元素 */
+function mkSwitch(on, cb) {
+  var l = el('label', 'sw');
   var c = document.createElement('input');
   c.type = 'checkbox';
   c.checked = !!on;
   c.onchange = function () { cb(c.checked); };
   l.appendChild(c);
-  l.appendChild(document.createTextNode(text));
+  l.appendChild(document.createElement('i'));
   return l;
 }
 
@@ -682,14 +726,80 @@ function renderAbout() {
   document.getElementById('ab-ver').textContent = 'v' + (info.ver || '?');
   document.getElementById('ab-root').textContent = info.root || '—';
   document.getElementById('ab-db').textContent = info.tripDb || '（未打开）';
-  document.getElementById('ab-ip').textContent = info.ip || '未连接局域网';
-  var a = document.getElementById('ab-a11y');
-  a.className = info.a11y ? 'ok' : 'warn';
-  a.textContent = info.a11y ? '已开启' : '未开启';
-  var ad = document.getElementById('ab-adb');
-  ad.className = info.adb ? 'ok' : 'warn';
-  ad.textContent = info.adb ? '已开启' : '未开启';
+  renderPerm();
+  renderAdb();
 }
+
+/* 应用权限：appops / 通知监听 / 无障碍 的总体状态 */
+function renderPerm() {
+  var t = (info && info.perm) ? info.perm : '未检查';
+  var el2 = document.getElementById('ab-perm');
+  el2.className = t === '全部正常' ? 'ok' : 'warn';
+  el2.textContent = t;
+}
+
+/* 切到「关于」时的静默刷新：只改行内状态，不弹提示 */
+window.onPermsSilent = function (text, bad) {
+  info.perm = text;
+  renderPerm();
+};
+
+window.onPerms = function (text, bad) {
+  toast(text, bad);
+  /* toast 是「这次做了什么」，行里显示的是「当前状态」，两者分开 */
+  try {
+    info.perm = dash.permState();
+  } catch (e) {
+    info.perm = text;
+  }
+  renderPerm();
+};
+
+document.getElementById('btn-perm').onclick = function () {
+  var btn = this;
+  btn.disabled = true;
+  btn.textContent = '修复中…';
+  dash.fixPerms();
+  setTimeout(function () {
+    btn.disabled = false;
+    btn.textContent = '一键修复';
+  }, 8000);
+};
+
+/* ADB 开关：状态 + 按钮文案 */
+function renderAdb() {
+  var on = false;
+  try {
+    on = dash.adbOn();
+  } catch (e) {
+    on = !!info.adb;
+  }
+  var st = document.getElementById('ab-adb');
+  st.className = 'url';
+  /* 关掉时不显示地址，只留开关 */
+  st.style.opacity = '1';
+  st.textContent = on ? (info.ip ? (info.ip + ':5555') : '未连接网络') : '';
+  var cb = document.getElementById('sw-adb');
+  if (cb) {
+    cb.checked = on;
+    cb.disabled = false;
+  }
+}
+
+window.onAdb = function (text, bad) {
+  toast(text, bad);
+  renderAdb();
+};
+
+document.getElementById('sw-adb').onchange = function () {
+  var want = this.checked;
+  this.disabled = true;
+  dash.setAdb(want);
+  setTimeout(function () {
+    var cb = document.getElementById('sw-adb');
+    if (cb) cb.disabled = false;
+  }, 8000);
+};
 
 /* ---------- 行程 ---------- */
 function pad2(n) { return n < 10 ? '0' + n : '' + n; }
@@ -1147,7 +1257,7 @@ function load() {
   cfg = JSON.parse(info.config || '{}');
   pages = [];
   if (!cfg.screens) cfg.screens = [];
-  if (!cfg.http) cfg.http = { enabled: false, port: 8787 };
+  if (!cfg.http) cfg.http = { enabled: false, port: 8090 };
   if (!cfg.refresh) cfg.refresh = 1000;
   if (!cfg.trip) cfg.trip = { enabled: true, storage: 'internal', retainDays: 90, flushSec: 30 };
   screensSnap = JSON.stringify(cfg.screens);
@@ -1193,7 +1303,7 @@ document.getElementById('trip-back').onclick = function () {
 
 document.getElementById('save').onclick = saveAll;
 
-/* 手动升级：下载 → POST 给车机本机的德赛 xadb（8080），它带 -i 装，图标不会丢 */
+/* 手动升级：下载 → 交给内置 adb 执行 pm install，带 -i 装，图标不会丢 */
 document.getElementById('btn-update').onclick = function () {
   if (!window.dash || !dash.checkUpdate) {
     toast('预览环境不支持', true);
@@ -1202,9 +1312,10 @@ document.getElementById('btn-update').onclick = function () {
   dash.checkUpdate();
 };
 
-/* Updater 的回调 */
+/* Updater 的回调：升级检查可能会自愈 adbd，所以每次都要重读一遍状态 */
 window.onUpdate = function (text, bad) {
   toast(text, bad);
+  renderAdb();
 };
 
 /* 备份：整个数据目录 → Download/ov.dash */

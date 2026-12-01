@@ -1,6 +1,6 @@
 # ov.dash — MG4 车机数据 HUD
 
-在上汽 MG4（德赛西威 8155 / Android 11 AAOS）的主屏和副屏上叠一层浮层。
+在上汽 MG4（高通 8155 / Android 11 AAOS）的主屏和副屏上叠一层浮层。
 
 app 只做两件事：**采集车辆数据** → **推给你自己写的网页**。
 界面长什么样完全由 HTML 决定，**改页面不用重编 APK、不用重装**。
@@ -17,8 +17,10 @@ app 只做两件事：**采集车辆数据** → **推给你自己写的网页**
 2. 打开它，顶部填车机 IP `xxx.xxx.xxx.xxx:5555`，点「连接」
 3. 切到 **批量** 页，长按 `ovdash hud` 那条 → 选「执行」
 
-剩下的它会自己跑完：下载 APK → 推车机 → 安装 → 等装好 → 六项授权 → 开无障碍 → 启动。
-中途想停，点红色「停止」就行。
+剩下的它会自己跑完：下载 APK → 推车机 → 安装 → 启动。
+
+**权限由 app 自己处理**：首次启动 5 秒内自动补齐悬浮窗、使用统计、存储访问、通知监听、无障碍，
+补完会重建浮层。不需要手动敲 appops，也不用手动改无障碍列表。
 
 > **前提是车机已经能用 adb 连**。无线 ADB 怎么开见 [esp32-mg4](https://github.com/kicer/esp32-mg4)，
 > 烧好开发板插上去就有，不需要 USB 线。
@@ -27,58 +29,26 @@ app 只做两件事：**采集车辆数据** → **推给你自己写的网页**
 
 ---
 
-## 手动装（不想装 mg4shell 的话）
-
-**第 1 步，装包**
+## 手动安装
 
 ```bash
 adb push ovdash.apk /sdcard/Download/ovdash.apk
 adb shell pm install -r -i com.zone.hmi.appstore /sdcard/Download/ovdash.apk
-```
-
-`-i com.zone.hmi.appstore` 不能省，伪装成商店来源，否则收不到开机广播。
-
-> **必须确认装成功再往下走。** `pm install` 走增量安装，输出 `Success` 只代表命令下发成功，
-> 包在系统里还在后台注册。这时候跑授权会**静默失败**（日志里只有 `Unknown package: ov.dash`，
-> 命令本身不报错），最后表现为浮层加不上、日志报 `permission denied for window type 2038`。
->
-> 等到有输出再继续：
->
-> ```bash
-> adb shell pm list packages | grep ov.dash
-> ```
-
-**第 2 步，授权**
-
-```bash
-adb shell appops set ov.dash SYSTEM_ALERT_WINDOW allow
-adb shell appops set ov.dash GET_USAGE_STATS allow
-adb shell appops set ov.dash MANAGE_EXTERNAL_STORAGE allow
-adb shell pm grant ov.dash android.permission.ACCESS_FINE_LOCATION
-adb shell pm grant ov.dash android.permission.ACCESS_COARSE_LOCATION
-adb shell cmd notification allow_listener ov.dash/ov.dash.MediaListener
-
-# 无障碍：顺序敏感，先关、设列表、再开
-adb shell settings put secure accessibility_enabled 0
-adb shell settings put secure enabled_accessibility_services 'com.zone.service.speech.viewcmd/.ViewCmdAccessibilityService:ov.dash/.TopWatcher'
-adb shell settings put secure accessibility_enabled 1
-```
-
-关于无障碍那三行，两个坑：
-
-- **值里的单引号必须保留**（里面带冒号），但整条命令不用再包一层双引号
-- 这条是**追加**到现有列表，不能直接覆盖 —— 车机自带的「所见即可说」语音服务也在里面
-
-**第 3 步，启动**
-
-```bash
 adb shell am start -n ov.dash/.Main
 ```
 
-启动放最后：先让无障碍上线，app 一启动就能拿到已连接的监听器，否则开头几秒会退回轮询。
+`-i com.zone.hmi.appstore` 不能省 —— 桌面只认 installer 是这个值的包，否则图标不显示。
 
-> **重装 APK 后授权会全部丢。** `appops` 和 `pm grant` 都挂在包上，`pm install -r`
-> 或卸载重装都会清掉，需要把第 2 步整段重新跑一遍。只重启车机或重启 app 不影响。
+启动后 5 秒内 app 会自检并补齐权限，日志里能看到：
+
+```
+perms: 修复[悬浮窗 使用情况 存储 通知监听 无障碍] 当前=全部正常
+perms fixed, rebuild screens
+```
+
+**只有定位权限需要手动确认**：打开设置页会弹系统授权框，点一次「允许」即可。
+
+> 重装或升级 APK 后权限会被清掉，但 app 下次启动时会自己补回来，不用重跑命令。
 
 ## 换个页面
 
@@ -208,7 +178,7 @@ dev/push-page.sh assets/ui-main.html
 {
   "refresh": 1000,
   "topCheckMs": 500,
-  "http": { "enabled": false, "port": 8787 },
+  "http": { "enabled": false, "port": 8090 },
   "trip": { "enabled": true, "storage": "internal", "retainDays": 90,
             "flushSec": 30, "gearP": 4, "gearD": 8 },
   "screens": [
@@ -225,17 +195,19 @@ dev/push-page.sh assets/ui-main.html
 ## HTTP 接口（只读）
 
 默认**关闭**，调试或外部扩展时在设置页打开（或直接改 `config.json` 的 `http.enabled`）。
-打开后手机浏览器访问 `http://<车机IP>:8787/json`：
+打开后手机浏览器访问 `http://<车机IP>:8090/json`：
 
 | 接口 | 说明 |
 |---|---|
 | `/json` | 全部字段（500+ 个，约 13 KB） |
 | `/json?keys=SPEED,BMS_SOC_PERCENT` | 只取指定字段，给脚本用 |
-| `/health` | `{"ok":true,"ts":…,"age":0.4,"port":8787}`，`age` 是距上次采集的秒数 |
+| `/health` | `{"ok":true,"ts":…,"ver":"1.0.52","ip":"…","adb":true,"perm":true,"trip":true}` |
+| `/config` | 运行配置 |
 | `/trips?page=1&size=20` | 行程记录分页 |
 | `/trips/{id}?step=5` | 单段行程汇总 + 曲线采样点 |
 | `/stats?days=30` | 按日聚合（里程/时长/电量/最高时速） |
 | `/db` | 下载行程数据库快照（`VACUUM INTO` 一致性副本） |
+| `POST /install` | 上传 APK 并安装（浏览器打开 `/` 即可用） |
 | `/` | 302 跳到 `/json` |
 
 只支持 GET，只读，响应带 `Access-Control-Allow-Origin: *`，外部网页和脚本可以直接 `fetch`。
@@ -275,13 +247,12 @@ adb shell am broadcast -a ov.dash.media    # 打印媒体/前台状态
 ## 目录
 
 ```
-assets/          打进 APK 的默认页面和 keys.txt
+assets/          打进 APK 的默认页面、keys.txt、安装页
 dev/             开发期脚本和本地预览
-  setup.sh         一键装包 + 全部授权
+  setup.sh         一键装包 + 启动
   push-page.sh     推页面到共享目录并热重载
-  enable-a11y.sh   启用无障碍（顺序敏感）
+  enable-a11y.sh   手动启用无障碍（一般用不到，app 会自己开）
   preview.py       本地预览服务，见「本地预览」
-  pages/           开发版页面，预览优先读这里
   bg/              预览用实车背景图
   config.json      预览用的配置
 build/           构建中间产物

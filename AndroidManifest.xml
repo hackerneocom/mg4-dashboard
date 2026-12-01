@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ov.dash"
-    android:versionCode="133"
-    android:versionName="1.0.33">
+    android:versionCode="170"
+    android:versionName="1.0.70">
 
     <uses-permission android:name="zone.permission.vehicle.DEVICE_GET" />
     <uses-permission android:name="zone.permission.vehicle.BODY_GET" />
@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
-        android:label="ov.dash"
+        android:label="悬浮仪表盘"
         android:usesCleartextTraffic="true"
         android:debuggable="true">
         <activity

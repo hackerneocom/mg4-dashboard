@@ -316,6 +316,7 @@ DASH_MOCK = """
         root: "/sdcard/Android/media/ov.dash",
         ip: "192.168.43.25",
         a11y: true,
+        perm: "全部正常",
         ver: "1.0.8-preview",
         usb: true,
         tripOpen: true,
@@ -363,6 +364,11 @@ DASH_MOCK = """
       return JSON.stringify({ trip: t, points: points(260) });
     },
     save: function (json, full) { console.log("preview save:", full ? "full" : "light"); return ""; },
+    adbOn: function () { return true; },
+    permState: function () { return "全部正常"; },
+    permRefresh: function () { console.log("preview permRefresh"); window.onPermsSilent("全部正常", false); },
+    fixPerms: function () { console.log("preview fixPerms"); window.onPerms("已修复：悬浮窗", false); },
+    setAdb: function (on) { console.log("preview setAdb", on); window.onAdb(on ? "ADB 已开启" : "ADB 已关闭", false); },
     backupAll: function () { console.log("preview backup"); return ""; },
     importAll: function () { console.log("preview import"); return ""; },
     close: function () { console.log("preview close"); }
@@ -389,6 +395,13 @@ DASH_MOCK = """
       d.textContent = out.join(" | ");
       document.body.appendChild(d);
     }, 600);
+  }
+  /* 预览专用：?auto=perms 模拟点一次「一键修复」，验证行内状态与 toast 是分开的 */
+  if (location.search.indexOf("auto=perms") >= 0) {
+    setTimeout(function () {
+      if (window.onPerms) window.onPerms("已修复：悬浮窗", false);
+      switchTab("about");
+    }, 500);
   }
   if (location.search.indexOf("auto=trk") >= 0) {
     setTimeout(function () {
