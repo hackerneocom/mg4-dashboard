@@ -209,6 +209,8 @@ dev/push-page.sh assets/ui-main.html
   "refresh": 1000,
   "topCheckMs": 500,
   "http": { "enabled": false, "port": 8787 },
+  "trip": { "enabled": true, "storage": "internal", "retainDays": 90,
+            "flushSec": 30, "gearP": 4, "gearD": 8 },
   "screens": [
     { "display": 0, "html": "ui-main.html", "name": "main",
       "enabled": true, "onlyOnDesktop": true,
@@ -230,10 +232,27 @@ dev/push-page.sh assets/ui-main.html
 | `/json` | 全部字段（500+ 个，约 13 KB） |
 | `/json?keys=SPEED,BMS_SOC_PERCENT` | 只取指定字段，给脚本用 |
 | `/health` | `{"ok":true,"ts":…,"age":0.4,"port":8787}`，`age` 是距上次采集的秒数 |
+| `/trips?page=1&size=20` | 行程记录分页 |
+| `/trips/{id}?step=5` | 单段行程汇总 + 曲线采样点 |
+| `/stats?days=30` | 按日聚合（里程/时长/电量/最高时速） |
+| `/db` | 下载行程数据库快照（`VACUUM INTO` 一致性副本） |
 | `/` | 302 跳到 `/json` |
 
 只支持 GET，只读，响应带 `Access-Control-Allow-Origin: *`，外部网页和脚本可以直接 `fetch`。
 接口读的是内存里最近一次采集结果，不额外触发采集。
+
+## 行程记录
+
+挂 D 档开一段行程，挂 P 档结束并结算；只在行程中按 1Hz 记点，停车不记。
+
+- **库**：`Android/media/ov.dash/ovdash.db`（或 U 盘，见配置 `trip.storage`），
+  两张表 `trip`（行程汇总）和 `point`（秒级点，坐标 ×1e7、速度/电流/SOC ×10，一行约 30 字节）
+- **写入**：点先进内存缓冲，每 `flushSec` 秒批量提交一次，挂 P 档立即 flush
+- **滚动**：只删 `point` 里超过 `retainDays` 的数据，`trip` 永不删
+- **备份**：服务启动时把 `trip` 导成 `Download/ov.dash/trips.jsonl`；
+  设置页「配置 → 行程记录」里的两个按钮可以把整个数据目录同步到 `Download/ov.dash/`，或反向导入（导入后服务自动重启，`keys.txt` 也会重新加载）
+
+档位编码默认按 AOSP VHAL 的 `VehicleGear`：P=4、D=8。实测不对就改 `trip.gearP` / `trip.gearD`。
 
 ## 广播
 
