@@ -1,5 +1,6 @@
 package ov.dash;
 
+import android.content.Context;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -40,10 +41,12 @@ final class HttpFeed {
     private volatile boolean running;
 
     private final File cacheDir;
+    private final Context ctx;
 
-    HttpFeed(int port, File cacheDir, Provider src) {
+    HttpFeed(int port, File cacheDir, Context ctx, Provider src) {
         this.port = port;
         this.cacheDir = cacheDir;
+        this.ctx = ctx;
         this.src = src;
     }
 
@@ -168,6 +171,9 @@ final class HttpFeed {
             int days = intParam(query, "days", 30);
             send(s, 200, "application/json; charset=utf-8",
                     ts == null ? "{\"rows\":[]}" : ts.stats(days));
+        } else if ("/update".equals(path)) {
+            Updater.check(ctx, null);
+            send(s, 200, "text/plain; charset=utf-8", "checking");
         } else if ("/db".equals(path)) {
             sendDb(s);
         } else if ("/health".equals(path)) {

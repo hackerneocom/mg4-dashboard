@@ -49,8 +49,8 @@ final class Updater {
                     say(cb, "无网络连接，无法检查更新", true);
                     return;
                 }
-                if (!AdbShell.reachable()) {
-                    say(cb, "adbd 未就绪（127.0.0.1:5555 连不上）", true);
+                if (!AdbShell.reachable() && !enableAdbTcp()) {
+                    say(cb, "adbd 没开无线调试：请打开车机上的「德赛西威无线 adb」并点「开启」", true);
                     return;
                 }
                 File out = new File(ctx.getCacheDir(), "update.apk");
@@ -83,6 +83,40 @@ final class Updater {
                 installFile(ctx, out, apk.versionName);
             }
         }, "ovdash-update").start();
+    }
+
+    /**
+     * 自己试着把 adbd 的 TCP 监听打开，照德赛那套命令序列：
+     * sys.usb.config none → service.adb.tcp.port 5555 → sys.usb.config adb。
+     * 中间那步会触发 init 重启 adbd。属性写不进去（SELinux 拒绝）就只能靠用户手动开。
+     */
+    private static boolean enableAdbTcp() {
+        try {
+            Log.e(TAG, "update: 尝试自己开 adbd tcp");
+            sh("setprop", "sys.usb.config", "none");
+            sh("setprop", "service.adb.tcp.port", "5555");
+            sh("setprop", "sys.usb.config", "adb");
+        } catch (Throwable t) {
+            Log.e(TAG, "update: setprop fail: " + t);
+        }
+        for (int i = 0; i < 8; i++) {
+            if (AdbShell.reachable()) {
+                Log.e(TAG, "update: adbd tcp 已就绪");
+                return true;
+            }
+            try {
+                Thread.sleep(1000);
+            } catch (Throwable ignore) {
+                // ignore
+            }
+        }
+        return false;
+    }
+
+    private static void sh(String... args) throws Exception {
+        Process p = Runtime.getRuntime().exec(args);
+        int code = p.waitFor();
+        Log.e(TAG, "update: " + String.join(" ", args) + " -> " + code);
     }
 
     /**

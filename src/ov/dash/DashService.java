@@ -602,7 +602,7 @@ public class DashService extends Service {
             Log.e(TAG, "http off");
             return;
         }
-        HttpFeed f = new HttpFeed(cfg.httpPort, getCacheDir(), new HttpFeed.Provider() {
+        HttpFeed f = new HttpFeed(cfg.httpPort, getCacheDir(), this, new HttpFeed.Provider() {
             @Override
             public String json() {
                 return lastJson;
