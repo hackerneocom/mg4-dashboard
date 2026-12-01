@@ -19,9 +19,9 @@ final class Config {
     int refresh = 1000;
     /** 前台应用检查间隔，配多少用多少（不搞 0 特殊值）。 */
     int topCheckMs = 500;
-    /** 只读 HTTP 接口：默认关闭，只有调试/外部扩展时才开。 */
-    boolean httpEnabled = false;
-    int httpPort = 8787;
+    /** 只读 HTTP 接口：默认打开，设置页可以关。 */
+    boolean httpEnabled = true;
+    int httpPort = 8090;
 
     /** 行程记录：默认内部目录；选 usb 但没插盘时不降级、不记录。 */
     boolean tripEnabled = true;

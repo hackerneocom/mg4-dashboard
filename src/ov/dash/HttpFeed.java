@@ -29,9 +29,6 @@ final class HttpFeed {
     interface Provider {
         /** 最近一次采集的完整 JSON，可能为 null（还没采到）。 */
         String json();
-
-        /** 距上次采集的秒数，-1 表示还没采过。 */
-        double ageSec();
     }
 
     private final int port;
@@ -120,22 +117,20 @@ final class HttpFeed {
     }
 
     private void handle(Socket s) throws IOException {
-        String line = readLine(s.getInputStream(), 2048);
+        InputStream in = s.getInputStream();
+        String line = readLine(in, 2048);
         if (line == null || line.isEmpty()) {
             return;
         }
         /* 请求头必须读完：带着未读数据 close 会让内核发 RST，
            客户端可能连已经发出的响应体一起丢掉（实测 /health 只剩头） */
-        drainHeaders(s.getInputStream(), 2048);
+        java.util.Map<String, String> hdr = readHeaders(in, 8192);
+
         String[] p = line.split(" ");
         if (p.length < 2) {
             return;
         }
-        if (!"GET".equals(p[0])) {
-            send(s, 405, "text/plain; charset=utf-8", "只支持 GET");
-            return;
-        }
-
+        String method = p[0];
         String path = p[1];
         String query = "";
         int q = path.indexOf('?');
@@ -144,8 +139,22 @@ final class HttpFeed {
             path = path.substring(0, q);
         }
 
+        if ("/install".equals(path)) {
+            if (!"POST".equals(method)) {
+                send(s, 405, "text/plain; charset=utf-8", "请用 POST 上传 APK");
+                return;
+            }
+            handleInstall(s, in, hdr);
+            return;
+        }
+
+        if (!"GET".equals(method)) {
+            send(s, 405, "text/plain; charset=utf-8", "只支持 GET");
+            return;
+        }
+
         if ("/".equals(path)) {
-            send(s, 302, "text/plain; charset=utf-8", "", "Location: /json\r\n");
+            sendAsset(s, "index.html", "text/html; charset=utf-8");
         } else if ("/json".equals(path)) {
             String body = pick(src.json(), query);
             send(s, 200, "application/json; charset=utf-8", body == null ? "{}" : body);
@@ -171,9 +180,29 @@ final class HttpFeed {
             int days = intParam(query, "days", 30);
             send(s, 200, "application/json; charset=utf-8",
                     ts == null ? "{\"rows\":[]}" : ts.stats(days));
-        } else if ("/update".equals(path)) {
-            Updater.check(ctx, null);
-            send(s, 200, "text/plain; charset=utf-8", "checking");
+        } else if ("/config".equals(path)) {
+            File f = new File(Paths.root(ctx), "config.json");
+            if (!f.exists()) {
+                send(s, 404, "application/json; charset=utf-8", "{}");
+                return;
+            }
+            try {
+                java.io.FileInputStream fis = new java.io.FileInputStream(f);
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                try {
+                    byte[] b = new byte[8192];
+                    int n;
+                    while ((n = fis.read(b)) > 0) {
+                        bo.write(b, 0, n);
+                    }
+                } finally {
+                    fis.close();
+                }
+                send(s, 200, "application/json; charset=utf-8",
+                        new String(bo.toByteArray(), "UTF-8"));
+            } catch (Throwable t) {
+                send(s, 500, "text/plain; charset=utf-8", String.valueOf(t));
+            }
         } else if ("/db".equals(path)) {
             sendDb(s);
         } else if ("/health".equals(path)) {
@@ -181,18 +210,229 @@ final class HttpFeed {
                 JSONObject o = new JSONObject();
                 o.put("ok", true);
                 o.put("ts", System.currentTimeMillis());
-                o.put("age", src.ageSec());
-                o.put("port", port);
+                o.put("ver", verName());
+                o.put("ip", localIp());
+                /* adb 通道：升级和装包都靠它 */
+                o.put("adb", AdbShell.reachable());
+                /* 权限是否全部就绪 */
+                o.put("perm", Perms.ok());
+                /* 行程库是否可用 */
+                TripStore ts = DashService.trips();
+                o.put("trip", ts != null && ts.isOpen());
                 send(s, 200, "application/json; charset=utf-8", o.toString());
             } catch (Throwable t) {
                 send(s, 500, "text/plain; charset=utf-8", String.valueOf(t));
             }
         } else {
-            send(s, 404, "text/plain; charset=utf-8", "没有这个接口，可用：/json  /health");
+            send(s, 404, "text/plain; charset=utf-8", "没有这个接口，可用：/json /health /install");
         }
     }
 
-    /** ?keys=A,B 只返回指定字段，方便外部脚本取一两个值；不传就返回全量。 */
+    /** POST /install：收一个 APK（裸二进制或 multipart 都行），交给内置 adb 装。 */
+    private void handleInstall(Socket s, InputStream in, java.util.Map<String, String> hdr)
+            throws IOException {
+        int len = 0;
+        try {
+            len = Integer.parseInt(hdr.containsKey("content-length")
+                    ? hdr.get("content-length").trim() : "0");
+        } catch (Throwable ignore) {
+            // 当 0 处理
+        }
+        if (len <= 0) {
+            send(s, 400, "text/plain; charset=utf-8", "没有请求体");
+            return;
+        }
+        if (len > 100 * 1024 * 1024) {
+            send(s, 413, "text/plain; charset=utf-8", "太大");
+            return;
+        }
+        /* curl 上传大文件会先发 Expect: 100-continue 等回应，不答会白等 1 秒 */
+        String expect = hdr.get("expect");
+        if (expect != null && expect.toLowerCase().contains("100-continue")) {
+            OutputStream eo = s.getOutputStream();
+            eo.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes("UTF-8"));
+            eo.flush();
+        }
+
+        byte[] body = new byte[len];
+        int off = 0;
+        while (off < len) {
+            int n = in.read(body, off, len - off);
+            if (n <= 0) {
+                break;
+            }
+            off += n;
+        }
+        if (off < len) {
+            send(s, 400, "text/plain; charset=utf-8", "请求体不完整");
+            return;
+        }
+
+        byte[] apk = extractFile(hdr.get("content-type"), body);
+        if (apk == null || apk.length < 1024) {
+            send(s, 400, "text/plain; charset=utf-8", "没找到 APK 数据");
+            return;
+        }
+        File f = new File(cacheDir, "upload.apk");
+        try {
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+            try {
+                fos.write(apk);
+            } finally {
+                fos.close();
+            }
+        } catch (Throwable t) {
+            send(s, 500, "text/plain; charset=utf-8", "写入失败：" + t);
+            return;
+        }
+        Log.e(TAG, "http install: " + apk.length + " bytes");
+        send(s, 200, "application/json; charset=utf-8",
+                "{\"ok\":true,\"size\":" + apk.length + "}");
+        Updater.installFile(ctx, f, null);
+    }
+
+    /** multipart 取第一个文件；不是 multipart 就把整个 body 当文件。 */
+    private static byte[] extractFile(String ctype, byte[] body) {
+        if (ctype == null) {
+            return body;
+        }
+        String ct = ctype.toLowerCase();
+        if (!ct.startsWith("multipart/")) {
+            return body;
+        }
+        int bi = ct.indexOf("boundary=");
+        if (bi < 0) {
+            return null;
+        }
+        String b = ctype.substring(bi + 9).trim();
+        if (b.startsWith("\"")) {
+            b = b.substring(1, b.length() - 1);
+        }
+        byte[] delim = ("--" + b).getBytes();
+        int p1 = indexOf(body, delim, 0);
+        if (p1 < 0) {
+            return null;
+        }
+        byte[] sep = "\r\n\r\n".getBytes();
+        int hs = indexOf(body, sep, p1);
+        if (hs < 0) {
+            return null;
+        }
+        int start = hs + 4;
+        int end = indexOf(body, delim, start);
+        if (end < 0) {
+            return null;
+        }
+        int e = end;
+        if (e >= 2 && body[e - 1] == '\n' && body[e - 2] == '\r') {
+            e -= 2;
+        }
+        if (e <= start) {
+            return null;
+        }
+        byte[] out = new byte[e - start];
+        System.arraycopy(body, start, out, 0, out.length);
+        return out;
+    }
+
+    private static int indexOf(byte[] hay, byte[] needle, int from) {
+        outer:
+        for (int i = Math.max(0, from); i + needle.length <= hay.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (hay[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    /** 读请求头到 map（key 小写），最多 max 字节。 */
+    private static java.util.Map<String, String> readHeaders(InputStream in, int max) {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        int total = 0;
+        try {
+            while (total < max) {
+                String l = readLine(in, max - total);
+                if (l == null || l.isEmpty()) {
+                    break;
+                }
+                total += l.length() + 2;
+                int i = l.indexOf(':');
+                if (i > 0) {
+                    m.put(l.substring(0, i).trim().toLowerCase(), l.substring(i + 1).trim());
+                }
+            }
+        } catch (Throwable ignore) {
+            // 客户端提前断开
+        }
+        return m;
+    }
+
+    private String verName() {
+        try {
+            return ctx.getPackageManager()
+                    .getPackageInfo(ctx.getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    /** 手机能连的那块网卡的地址；没连返回空串。 */
+    private String localIp() {
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> nis =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            while (nis.hasMoreElements()) {
+                java.net.NetworkInterface ni = nis.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) {
+                    continue;
+                }
+                String n = ni.getName().toLowerCase();
+                if (!n.startsWith("wlan") && !n.startsWith("ap") && !n.startsWith("swlan")) {
+                    continue;
+                }
+                java.util.Enumeration<java.net.InetAddress> as = ni.getInetAddresses();
+                while (as.hasMoreElements()) {
+                    java.net.InetAddress a = as.nextElement();
+                    if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress()) {
+                        return a.getHostAddress();
+                    }
+                }
+            }
+        } catch (Throwable ignore) {
+            // 没网
+        }
+        return "";
+    }
+
+    /** 直接吐一个打包进 APK 的页面。 */
+    private void sendAsset(Socket s, String name, String type) {
+        try {
+            InputStream in = ctx.getAssets().open(name);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            try {
+                byte[] b = new byte[8192];
+                int n;
+                while ((n = in.read(b)) > 0) {
+                    bo.write(b, 0, n);
+                }
+            } finally {
+                in.close();
+            }
+            send(s, 200, type, new String(bo.toByteArray(), "UTF-8"));
+        } catch (Throwable t) {
+            Log.e(TAG, "sendAsset fail: " + t);
+            try {
+                send(s, 500, "text/plain; charset=utf-8", "页面读取失败");
+            } catch (Throwable ignore) {
+                // 客户端已断开
+            }
+        }
+    }
+
+    /** /json?keys=A,B —— 只返回指定字段。 */
     private static String pick(String json, String query) {
         String keys = param(query, "keys");
         if (json == null || keys == null || keys.isEmpty()) {

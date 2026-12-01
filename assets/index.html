@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1116">
+<title>悬浮仪表盘</title>
+<style>
+  /* ==========================================================
+     手机端控制台样式
+     面向竖屏手机，控件按 44px 以上触控目标设计
+     ========================================================== */
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+
+  html,body{margin:0;padding:0}
+  body{
+    background:#0b1116;color:#d8e6ee;
+    font:400 16px/1.5 -apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif;
+    padding:calc(20px + env(safe-area-inset-top)) 16px
+            calc(32px + env(safe-area-inset-bottom));
+    -webkit-text-size-adjust:100%;
+  }
+
+  .wrap{max-width:520px;margin:0 auto}
+
+  /* ---------- 页头 ---------- */
+  .head{padding:8px 4px 22px}
+  .head h1{margin:0;font-size:22px;font-weight:600;color:#9fd8f0;letter-spacing:.5px}
+  .head p{margin:6px 0 0;font-size:14px;color:#6f8b9c}
+
+  /* ---------- 卡片 ---------- */
+  .card{
+    background:#131c24;border:1px solid #22303c;border-radius:16px;
+    padding:20px;margin-bottom:16px;
+  }
+  .card h2{margin:0 0 6px;font-size:17px;font-weight:600;color:#9fd8f0}
+  .card .desc{margin:0 0 18px;font-size:13px;line-height:1.6;color:#6f8b9c}
+
+  /* ---------- 文件选择 ---------- */
+  .picker{
+    display:flex;align-items:center;justify-content:center;
+    min-height:96px;padding:20px;
+    border:1px dashed #2e4150;border-radius:12px;
+    background:#0f1720;color:#7f9aab;font-size:15px;
+    text-align:center;cursor:pointer;transition:border-color .2s,background .2s;
+  }
+  .picker:active{background:#131f29;border-color:#00b8d4}
+  .picker svg{width:26px;height:26px;margin-right:10px;flex:0 0 auto;
+    fill:none;stroke:currentColor;stroke-width:1.8;
+    stroke-linecap:round;stroke-linejoin:round}
+
+  .fileinfo{margin-top:12px;font-size:13px;color:#7fd6e8;
+    word-break:break-all;display:none}
+
+  /* ---------- 按钮 ---------- */
+  .btn{
+    display:block;width:100%;min-height:50px;margin-top:16px;
+    border:0;border-radius:12px;
+    background:#00b8d4;color:#04222b;
+    font:600 17px/1 inherit;font-family:inherit;
+    cursor:pointer;transition:background .15s;
+  }
+  .btn:active{background:#0097ad}
+  .btn[disabled]{background:#22303c;color:#5f7b8c;cursor:default}
+
+  /* ---------- 进度条 ---------- */
+  .progress{height:6px;margin-top:14px;border-radius:3px;
+    background:#1b2833;overflow:hidden;display:none}
+  .progress i{display:block;height:100%;width:0;
+    background:#00b8d4;transition:width .15s linear}
+
+  /* ---------- 状态提示 ---------- */
+  .status{margin-top:14px;font-size:14px;line-height:1.6;min-height:20px}
+  .status.ok{color:#66d9a0}
+  .status.bad{color:#ff8a80}
+  .status.wait{color:#7f9aab}
+
+  /* ---------- 接口清单 ---------- */
+  .links{list-style:none;margin:0;padding:0}
+  .links li{display:flex;align-items:baseline;
+    padding:11px 0;border-bottom:1px solid #18222b}
+  .links li:last-child{border-bottom:0}
+  .links a{
+    flex:0 0 auto;min-width:132px;margin-right:12px;
+    font:400 14px/1.4 ui-monospace,Menlo,Consolas,monospace;
+    color:#7fd6e8;text-decoration:none;
+  }
+  .links span{font-size:13px;color:#6f8b9c}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="head">
+    <h1>悬浮仪表盘</h1>
+    <p>车机控制台 · 应用安装与数据接口</p>
+  </header>
+
+  <!-- ========== 安装应用 ========== -->
+  <section class="card">
+    <h2>安装应用</h2>
+    <p class="desc">
+      上传 APK 后由车机以<b>应用商店模式</b>安装，保留桌面图标与既有权限。
+      安装过程会重启应用，页面连接随之中断属正常现象。
+    </p>
+
+    <label class="picker" for="file">
+      <svg viewBox="0 0 24 24">
+        <path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/>
+      </svg>
+      <span id="pick">选择 APK 文件</span>
+    </label>
+    <input type="file" id="file" accept=".apk,application/vnd.android.package-archive" hidden>
+
+    <div class="fileinfo" id="fileinfo"></div>
+
+    <button class="btn" id="upload" disabled>上传并安装</button>
+
+    <div class="progress" id="progress"><i id="bar"></i></div>
+    <div class="status" id="status"></div>
+  </section>
+
+  <!-- ========== 数据接口 ========== -->
+  <section class="card">
+    <h2>数据接口</h2>
+    <p class="desc">只读接口，响应带 CORS 头，脚本与第三方页面均可直接取用。</p>
+    <ul class="links">
+      <li><a href="/json">/json</a><span>全部字段的当前快照</span></li>
+      <li><a href="/json?keys=SPEED,BMS_SOC_PERCENT">/json?keys=</a><span>仅返回指定字段</span></li>
+      <li><a href="/health">/health</a><span>运行状态</span></li>
+      <li><a href="/trips">/trips</a><span>行程记录，支持分页</span></li>
+      <li><a href="/stats">/stats</a><span>按日聚合统计</span></li>
+      <li><a href="/config">/config</a><span>运行配置</span></li>
+      <li><a href="/db">/db</a><span>下载行程数据库快照</span></li>
+    </ul>
+  </section>
+
+</div>
+
+<script>
+/* ============================================================
+   上传逻辑
+   - 选中文件后启用按钮，展示文件名与大小
+   - 使用 XHR 以便拿到上传进度
+   - 安装会终止应用进程，因此连接中断按成功处理
+   ============================================================ */
+(function () {
+  var fileInput = document.getElementById('file');
+  var pickText  = document.getElementById('pick');
+  var fileInfo  = document.getElementById('fileinfo');
+  var btn       = document.getElementById('upload');
+  var progress  = document.getElementById('progress');
+  var bar       = document.getElementById('bar');
+  var status    = document.getElementById('status');
+
+  var chosen = null;
+
+  function setStatus(text, kind) {
+    status.className = 'status' + (kind ? ' ' + kind : '');
+    status.textContent = text;
+  }
+
+  function sizeText(bytes) {
+    if (bytes >= 1048576) {
+      return (bytes / 1048576).toFixed(1) + ' MB';
+    }
+    return Math.round(bytes / 1024) + ' KB';
+  }
+
+  fileInput.addEventListener('change', function () {
+    chosen = fileInput.files.length ? fileInput.files[0] : null;
+    if (!chosen) {
+      btn.disabled = true;
+      fileInfo.style.display = 'none';
+      return;
+    }
+    pickText.textContent = '重新选择';
+    fileInfo.style.display = 'block';
+    fileInfo.textContent = chosen.name + ' · ' + sizeText(chosen.size);
+    btn.disabled = false;
+    setStatus('');
+  });
+
+  btn.addEventListener('click', function () {
+    if (!chosen) {
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = '上传中…';
+    progress.style.display = 'block';
+    bar.style.width = '0%';
+    setStatus('正在上传…', 'wait');
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/install');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+
+    xhr.upload.addEventListener('progress', function (e) {
+      if (e.lengthComputable) {
+        bar.style.width = Math.round(e.loaded / e.total * 100) + '%';
+      }
+    });
+
+    xhr.addEventListener('load', function () {
+      progress.style.display = 'none';
+      btn.textContent = '上传并安装';
+
+      if (xhr.status === 200) {
+        setStatus('已提交安装，车机正在重启应用。数秒后刷新本页即可。', 'ok');
+      } else {
+        setStatus('安装失败：' + xhr.responseText, 'bad');
+        btn.disabled = false;
+      }
+    });
+
+    xhr.addEventListener('error', function () {
+      /* 安装会杀掉应用进程，连接被重置属于预期结果 */
+      progress.style.display = 'none';
+      btn.textContent = '上传并安装';
+      btn.disabled = false;
+      setStatus('连接已断开。若刚完成上传，说明安装已开始，车机正在重启。', 'ok');
+    });
+
+    xhr.send(chosen);
+  });
+})();
+</script>
+</body>
+</html>
