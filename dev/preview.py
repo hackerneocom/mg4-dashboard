@@ -260,32 +260,154 @@ DASH_MOCK = """
     refresh: 1000,
     topCheckMs: 500,
     http: { enabled: true, port: 8787 },
+    trip: { enabled: true, storage: "internal", retainDays: 90, flushSec: 30 },
     screens: [
       { display: 0, html: "ui-main.html", enabled: true, onlyOnDesktop: true,
         launcherPkg: "com.zone.hmi.launcher" },
       { display: 1, html: "ui-cluster.html", enabled: true }
     ]
   };
+
+  var now = Date.now();
+  var rows = [];
+  for (var i = 0; i < 23; i++) {
+    var st = now - i * 7 * 3600e3;
+    var dur = 900 + (i * 137) % 2400;
+    rows.push({
+      id: i + 1, start: st, end: st + dur * 1000, dur: dur,
+      odo: 4000 + (i * 917) % 18000, wh: 900 + (i * 233) % 4200,
+      max: 900 + (i * 37) % 400, gain: (i * 13) % 90,
+      soc_a: 900 - i, soc_b: 860 - i, pts: dur
+    });
+  }
+
+  function days() {
+    var out = [], d = new Date();
+    for (var i = 0; i < 12; i++) {
+      out.push({
+        day: d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(),
+        n: 3 + i % 4,
+        m: 18000 + i * 3200,
+        s: 3000 + i * 400,
+        wh: 3000 + i * 500,
+        mx: 1000 + i * 30
+      });
+      d.setDate(d.getDate() - 1);
+    }
+    return out;
+  }
+
+  function points(n) {
+    var out = [], base = now - n * 5000;
+    for (var i = 0; i < n; i++) {
+      out.push([
+        base + i * 5000,
+        600 + Math.round(Math.sin(i / 9) * 250),
+        Math.round(Math.sin(i / 6) * 400),
+        120 + Math.round(Math.sin(i / 14) * 40)
+      ]);
+    }
+    return out;
+  }
+
   window.dash = {
     info: function () {
       return JSON.stringify({
         root: "/sdcard/Android/media/ov.dash",
         ip: "192.168.43.25",
         a11y: true,
-        ver: "1.0.6-preview",
+        ver: "1.0.8-preview",
+        usb: true,
+        tripOpen: true,
+        tripDb: "/sdcard/Android/media/ov.dash/ovdash.db",
         config: JSON.stringify(cfg)
       });
     },
     pages: function () {
       return JSON.stringify([
-        { name: "ui-main.html", path: "ui-main.html", dir: "共享目录" },
-        { name: "ui-cluster.html", path: "ui-cluster.html", dir: "共享目录" },
-        { name: "ui-settings.html", path: "ui-settings.html", dir: "共享目录" }
+        { name: "ui-main.html", path: "ui-main.html", dir: "数据目录" },
+        { name: "ui-cluster.html", path: "ui-cluster.html", dir: "数据目录" },
+        { name: "ui-settings.html", path: "ui-settings.html", dir: "数据目录" },
+        { name: "test.html", path: "/storage/01C5-7ADB/test.html", dir: "U 盘（01C5-7ADB）" }
       ]);
     },
-    save: function (json) { console.log("preview save:", json); return ""; },
+    trips: function (page, size) {
+      var from = (page - 1) * size;
+      return JSON.stringify({
+        total: rows.length, page: page, size: size,
+        rows: rows.slice(from, from + size)
+      });
+    },
+    tripStats: function (days_) {
+      return JSON.stringify({ rows: days().slice(0, days_) });
+    },
+    track: function (day, maxPts) {
+      var pts = [];
+      for (var i = 0; i < 200; i++) {
+        var t = i / 200 * Math.PI * 2;
+        pts.push([
+          Math.round((39.9 + Math.sin(t) * 0.02 + i * 0.00004) * 1e7),
+          Math.round((116.4 + Math.cos(t) * 0.03) * 1e7)
+        ]);
+      }
+      return JSON.stringify({ day: day, n: 2000, points: pts });
+    },
+    tripDay: function (day, step) {
+      return JSON.stringify({
+        day: day, n: 4, odo: 42300, dur: 4320, wh: 6800, max: 1100, gain: 56,
+        points: points(320)
+      });
+    },
+    tripDetail: function (id, step) {
+      var t = rows.filter(function (r) { return r.id === id; })[0] || rows[0];
+      return JSON.stringify({ trip: t, points: points(260) });
+    },
+    save: function (json, full) { console.log("preview save:", full ? "full" : "light"); return ""; },
+    backupAll: function () { console.log("preview backup"); return ""; },
+    importAll: function () { console.log("preview import"); return ""; },
     close: function () { console.log("preview close"); }
   };
+
+  /* 预览专用：?auto=detail 自动点开第一行，方便检查详情布局 */
+  if (location.search.indexOf("auto=detail") >= 0) {
+    setTimeout(function () {
+      var r = document.querySelector("#trip-tbl tr.row-t");
+      if (r) r.onclick();
+    }, 400);
+  }
+  if (location.search.indexOf("auto=geom") >= 0) {
+    setTimeout(function () {
+      switchTab("config");
+      var bs = document.querySelectorAll("#screens .box");
+      var out = [];
+      for (var i = 0; i < bs.length; i++) {
+        var r = bs[i].getBoundingClientRect();
+        out.push(Math.round(r.left) + "," + Math.round(r.top) + " " + Math.round(r.width) + "x" + Math.round(r.height));
+      }
+      var d = document.createElement("div");
+      d.id = "geom";
+      d.textContent = out.join(" | ");
+      document.body.appendChild(d);
+    }, 600);
+  }
+  if (location.search.indexOf("auto=trk") >= 0) {
+    setTimeout(function () {
+      var bs = document.querySelectorAll(".today-row .box");
+      var out = [];
+      for (var i = 0; i < bs.length; i++) {
+        var r = bs[i].getBoundingClientRect();
+        out.push(Math.round(r.left) + "," + Math.round(r.top) + " " + Math.round(r.width) + "x" + Math.round(r.height));
+      }
+      var d = document.createElement("div");
+      d.id = "geomt";
+      d.textContent = out.join(" | ");
+      document.body.appendChild(d);
+    }, 600);
+  }
+  if (location.search.indexOf("auto=day") >= 0) {
+    setTimeout(function () { showDayDetail(20261201); }, 400);
+  }
+
 })();
 </script>
 """

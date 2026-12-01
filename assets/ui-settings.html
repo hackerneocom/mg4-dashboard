@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ov.dash 设置</title>
+<title>ov.dash</title>
 <style>
   /* 目标环境 WebView 83（Chrome 83）：不能用 flex gap / inset / :has() / aspect-ratio */
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -13,20 +13,173 @@
     font-size:20px;overflow:hidden;-webkit-user-select:none}
   .app{display:-webkit-flex;display:flex;height:100%}
 
-  /* ---- 左栏：标题 + tab + 保存，固定不动 ---- */
-  .rail{width:400px;flex:0 0 400px;background:#0e161c;border-right:1px solid #1c2833;
+  /* ---- 左栏 ---- */
+  .rail{width:320px;flex:0 0 320px;background:#0e161c;border-right:1px solid #1c2833;
     display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column}
-  .rail-h{padding:26px 30px 22px;font-size:23px;font-weight:600;color:#9fd8f0;letter-spacing:.5px}
+  .rail-h{padding:26px 26px 22px;font-size:23px;font-weight:600;color:#9fd8f0;letter-spacing:.5px}
   .rail-h i{display:block;font-style:normal;font-size:14px;font-weight:400;
     color:#5f7b8c;letter-spacing:0;margin-top:4px}
   .tabs{-webkit-flex:1 1 auto;flex:1 1 auto;padding-top:6px}
-  .tab{padding:16px 30px;font-size:21px;color:#7f9aab;cursor:pointer;
+  .tab{padding:16px 26px;font-size:21px;color:#7f9aab;cursor:pointer;
     border-left:3px solid transparent}
   .tab:active{background:#131c24}
   .tab.on{color:#9fd8f0;background:#131c24;border-left-color:#00b8d4;font-weight:600}
   .rail-b{padding:18px 24px 22px;border-top:1px solid #1c2833}
   .rail-b .btn{width:100%;margin-bottom:10px}
-  /* 保存结果用 toast：居中偏上、带图标和描边，1.6 秒后自动淡出 */
+
+  /* ---- 右栏 ---- */
+  .main{-webkit-flex:1 1 auto;flex:1 1 auto;overflow-y:auto;padding:28px 48px 44px}
+  .pane{display:none}
+  .pane.on{display:block}
+
+  /* 屏幕卡片：主屏、副屏左右排 */
+  #screens{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;
+    margin-right:-20px}
+  #screens .box{width:calc(50% - 20px);margin-right:20px}
+
+  .box{background:#131c24;border:1px solid #22303c;border-radius:14px;
+    padding:26px 30px;margin-bottom:20px}
+  .box:last-child{margin-bottom:0}
+  /* 只把 pane 自己的最后一个卡片去底边距；#screens 里的卡片要保留间距，
+     否则屏幕卡片会和下面的「采集」粘在一起 */
+  .pane > .box:last-child{margin-bottom:0}
+  #screens .box{margin-bottom:20px}
+  .box-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+  .box-t{font-size:22px;font-weight:600;color:#9fd8f0}
+  .tag{font-size:15px;color:#5f7b8c;margin-left:12px;font-weight:400}
+  .hint{font-size:16px;color:#6f8b9c;line-height:1.7;margin-top:14px}
+
+  label.chk{display:inline-flex;align-items:center;font-size:17px;color:#a8c2d0;cursor:pointer}
+  label.chk input{width:30px;height:30px;margin:0 10px 0 0;accent-color:#00b8d4}
+
+  select{font-size:19px;padding:13px 16px;border-radius:9px;
+    background:#1b2833;color:#d8e6ee;border:1px solid #2e4150;
+    font-family:inherit;min-width:220px;max-width:100%}
+  select:focus{outline:1px solid #00b8d4}
+
+  .val{font-size:19px;padding:13px 20px;border-radius:9px;border:1px solid #2e4150;
+    background:#1b2833;color:#d8e6ee;font-family:inherit;cursor:pointer;
+    min-width:150px;text-align:left}
+  .val:active{background:#243441}
+  .val.page{min-width:360px;max-width:520px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .url{font-size:17px;color:#8fb8cc;word-break:break-all}
+
+  .row{display:flex;align-items:center;margin-bottom:22px}
+  .row:last-child{margin-bottom:0}
+  .row .k{width:110px;color:#7f9aab;font-size:17px;flex:0 0 auto}
+  .row .v{flex:1 1 auto;min-width:0;font-size:17px}
+
+  /* 分段按钮 */
+  .seg{display:-webkit-inline-flex;display:inline-flex;border:1px solid #2e4150;
+    border-radius:9px;overflow:hidden}
+  .seg button{font-size:19px;padding:13px 24px;background:#1b2833;color:#9fb6c4;border:0;
+    border-right:1px solid #2e4150;font-family:inherit;cursor:pointer}
+  .seg button:last-child{border-right:0}
+  .seg button:active{background:#243441}
+  .seg button.on{background:#00b8d4;color:#04222b;font-weight:600}
+
+  .warn{color:#ffb74d}
+  .ok{color:#66d9a0}
+  .bad{color:#ef5350}
+
+  .btn{font-size:19px;font-weight:600;padding:13px 20px;border-radius:11px;
+    border:0;background:#00b8d4;color:#04222b;cursor:pointer;font-family:inherit}
+  .btn:active{background:#0097ad}
+  .btn[disabled]{background:#2b3d47;color:#6a8593;cursor:default}
+  .btn.ghost{background:#1b2833;color:#9fb6c4;border:1px solid #2e4150}
+  .btn.ghost:active{background:#243441}
+  /* 行程记录卡片：左边设置项，右边数据备份 */
+  .split{display:-webkit-flex;display:flex;-webkit-align-items:flex-start;align-items:flex-start}
+  .split-l{-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;padding-right:44px}
+  .split-r{-webkit-flex:0 0 440px;flex:0 0 440px;width:440px;
+    border-left:1px solid #22303c;padding-left:44px}
+  .sub-t{font-size:17px;color:#7f9aab;letter-spacing:.5px;margin-bottom:18px}
+  .act{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;
+    width:100%;padding:16px 24px;border-radius:12px;font-size:18px;font-weight:600;
+    font-family:inherit;cursor:pointer;margin-bottom:14px;text-align:left;
+    background:#1b2833;border:1px solid #2e4150;color:#9fb6c4}
+  .act svg{width:20px;height:20px;margin-right:12px;fill:none;stroke:currentColor;
+    stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .act:active{background:#243441}
+  .act.bk{color:#7fd6e8;border-color:rgba(0,184,212,.5)}
+  .act.im{color:#ffb74d;border-color:rgba(255,183,77,.4)}
+  .btn.save{background:#e53935;color:#fff}
+  .btn.save:active{background:#c62828}
+
+
+  /* ---- 行程 ---- */
+  /* 今日卡：轨迹无视 header 直接占满右侧，宽高写死保证正圆 */
+  .today-box{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center}
+  .today-left{-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;margin-right:44px}
+  .today-left .stats{grid-template-columns:repeat(2,1fr);
+    grid-column-gap:28px;grid-row-gap:30px}
+  .today-box .trackbox{-webkit-flex:0 0 300px;flex:0 0 300px;
+    width:300px;height:300px}
+  canvas.track{display:block;width:300px;height:300px}
+
+  /* 指标：标签小字在上，数值大字在中，单位小字随行 */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);
+    grid-column-gap:24px;grid-row-gap:26px}
+  .stat .k{display:block;font-size:15px;color:#6f8b9c;letter-spacing:.5px;margin-bottom:8px}
+  .stat b{font-size:34px;font-weight:600;color:#e6fbff;line-height:1;letter-spacing:-.5px}
+  .stat b i{font-size:16px;font-style:normal;font-weight:400;color:#7f9aab;
+    margin-left:6px;letter-spacing:0}
+
+  table.tbl{width:100%;border-collapse:collapse;font-size:17px}
+  .tbl th{text-align:left;font-weight:400;font-size:15px;color:#6f8b9c;
+    padding:0 8px 12px;border-bottom:1px solid #22303c;white-space:nowrap}
+  .tbl td{padding:14px 8px;border-bottom:1px solid #18222b;color:#cfdde7;
+    white-space:nowrap}
+  .tbl tr.row-t{cursor:pointer}
+  .tbl tr.row-t:active td{background:#18232c}
+  .tbl td.num{text-align:right}
+  .tbl th.num{text-align:right}
+  .tbl .dim{color:#6f8b9c}
+
+  .pager{display:-webkit-flex;display:flex;align-items:center;justify-content:center;
+    margin-top:20px}
+  .pager button{margin:0 10px}
+  .pager span{font-size:17px;color:#7f9aab}
+
+  canvas.chart{display:block;width:100%;height:170px}
+  .peak{font-size:15px;color:#7f9aab}
+  .peak b{color:#cfdde7;font-weight:600}
+
+  /* 详情：2×2 卡片 */
+  .grid2{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;
+    margin-right:-20px}
+  .grid2 > .box{width:calc(50% - 20px);margin-right:20px;margin-bottom:20px}
+  /* 详情里的汇总要紧凑一点，否则 7 个数字把卡片撑得很高 */
+  .grid2 .stats{grid-template-columns:repeat(2,1fr);grid-column-gap:18px;grid-row-gap:20px}
+  .grid2 .stat b{font-size:28px}
+  .grid2 .stat b i{font-size:14px;margin-left:4px}
+  /* 详情卡片标题：返回按钮在左上 */
+  .det-h{-webkit-justify-content:flex-start;justify-content:flex-start;
+    margin-bottom:22px;padding-bottom:18px;border-bottom:1px solid #22303c}
+  .iconbtn{width:46px;height:46px;flex:0 0 46px;border-radius:13px;border:1px solid #2e4150;
+    background:#1b2833;color:#9fb6c4;cursor:pointer;padding:0;
+    display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;
+    -webkit-justify-content:center;justify-content:center}
+  .iconbtn:active{background:#243441}
+  .iconbtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;
+    stroke-linecap:round;stroke-linejoin:round}
+  .det-t{margin-left:18px;min-width:0}
+
+  /* 接口清单 */
+  .api{margin-top:2px}
+  .api-r{display:-webkit-flex;display:flex;align-items:baseline;
+    padding:11px 0;border-bottom:1px solid #18222b}
+  .api-r:last-child{border-bottom:0}
+  .api-r code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:16px;
+    color:#7fd6e8;flex:0 0 auto;width:250px;padding-right:16px}
+  .api-r span{font-size:15px;color:#8ba4b4;line-height:1.4}
+
+  /* toast + 它自己的遮罩：不加遮罩时容易被页面元素吃掉 */
+  .tmask{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.52);
+    opacity:0;pointer-events:none;transition:opacity .18s linear;z-index:8}
+  .tmask.show{opacity:1}
+
   .toast{position:fixed;left:50%;top:44%;-webkit-transform:translate(-50%,-50%);
     transform:translate(-50%,-50%);min-width:260px;text-align:center;
     padding:18px 32px;border-radius:13px;font-size:20px;font-weight:600;
@@ -36,38 +189,7 @@
   .toast.show{opacity:1}
   .toast.bad{border-color:#e53935;color:#ff8a80}
 
-  /* ---- 右栏：内容滚动区 ---- */
-  .main{-webkit-flex:1 1 auto;flex:1 1 auto;overflow-y:auto;padding:28px 48px 44px}
-  .pane{display:none;max-width:1150px}
-  .pane.on{display:block}
-
-  .box{background:#131c24;border:1px solid #22303c;border-radius:14px;
-    padding:26px 30px;margin-bottom:20px}
-  .box:last-child{margin-bottom:0}
-  .box-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
-  .box-t{font-size:22px;font-weight:600;color:#9fd8f0}
-  .tag{font-size:15px;color:#5f7b8c;margin-left:12px;font-weight:400}
-  .hint{font-size:16px;color:#6f8b9c;line-height:1.7;margin-top:14px}
-
-  label.chk{display:inline-flex;align-items:center;
-    font-size:17px;color:#a8c2d0;cursor:pointer}
-  label.chk input{width:30px;height:30px;margin:0 10px 0 0;accent-color:#00b8d4}
-
-  select{font-size:19px;padding:13px 16px;border-radius:9px;
-    background:#1b2833;color:#d8e6ee;border:1px solid #2e4150;
-    font-family:inherit;min-width:220px;max-width:100%}
-  select:focus{outline:1px solid #00b8d4}
-
-  /* 端口不用 input：车机输入法在 WebView 的 input 上会 ANR，点一下弹原生输入框 */
-  .val{font-size:19px;padding:13px 20px;border-radius:9px;border:1px solid #2e4150;
-    background:#1b2833;color:#d8e6ee;font-family:inherit;cursor:pointer;
-    min-width:150px;text-align:left}
-  .val:active{background:#243441}
-  /* 页面选择器：比端口按钮宽，显示完整文件名 */
-  .val.page{min-width:360px;max-width:520px;overflow:hidden;
-    text-overflow:ellipsis;white-space:nowrap}
-
-  /* 底部抽屉：替掉车机自带的下拉，大按钮、按目录分组 */
+  /* 底部抽屉 */
   .mask{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.55);
     opacity:0;pointer-events:none;transition:opacity .18s linear;z-index:8}
   .mask.show{opacity:1;pointer-events:auto}
@@ -83,35 +205,6 @@
   .sheet-i{padding:17px 20px;font-size:19px;color:#d8e6ee;border-radius:10px;cursor:pointer}
   .sheet-i:active{background:#1b2833}
   .sheet-i.on{background:#12242e;color:#9fd8f5;font-weight:600}
-  .url{font-size:17px;color:#8fb8cc;word-break:break-all}
-
-  /* 分段选择：选项不多时直接铺开，比下拉少一次点击 */
-  .seg{display:-webkit-inline-flex;display:inline-flex;border:1px solid #2e4150;
-    border-radius:9px;overflow:hidden}
-  .seg button{font-size:19px;padding:13px 24px;background:#1b2833;color:#9fb6c4;border:0;
-    border-right:1px solid #2e4150;font-family:inherit;cursor:pointer}
-  .seg button:last-child{border-right:0}
-  .seg button:active{background:#243441}
-  .seg button.on{background:#00b8d4;color:#04222b;font-weight:600}
-
-  .row{display:flex;align-items:center;margin-bottom:22px}
-  .row:last-child{margin-bottom:0}
-  .row .k{width:110px;color:#7f9aab;font-size:17px;flex:0 0 auto}
-  .row .v{flex:1 1 auto;min-width:0}
-
-  .warn{color:#ffb74d}
-  .ok{color:#66d9a0}
-  .bad{color:#ef5350}
-
-  .btn{font-size:19px;font-weight:600;padding:13px 20px;border-radius:11px;
-    border:0;background:#00b8d4;color:#04222b;cursor:pointer;font-family:inherit}
-  .btn:active{background:#0097ad}
-  .btn[disabled]{background:#2b3d47;color:#6a8593;cursor:default}
-  .btn.ghost{background:#1b2833;color:#9fb6c4;border:1px solid #2e4150}
-  .btn.ghost:active{background:#243441}
-  /* 有未保存改动时才出现，红色提醒 */
-  .btn.save{background:#e53935;color:#fff}
-  .btn.save:active{background:#c62828}
 </style>
 </head>
 <body>
@@ -119,8 +212,8 @@
   <div class="rail">
     <div class="rail-h">ov.dash<i id="ver">—</i></div>
     <div class="tabs">
-      <div class="tab on" data-pane="screens">屏幕</div>
-      <div class="tab" data-pane="collect">采集</div>
+      <div class="tab on" data-pane="trips">行程</div>
+      <div class="tab" data-pane="config">配置</div>
       <div class="tab" data-pane="http">接口</div>
       <div class="tab" data-pane="about">关于</div>
     </div>
@@ -131,57 +224,164 @@
   </div>
 
   <div class="main">
-    <div class="pane on" id="pane-screens">
-      <div id="screens"></div>
+    <!-- ============ 行程 ============ -->
+    <div class="pane on" id="pane-trips">
+      <div id="trip-l1">
+        <div class="box today-box">
+          <div class="today-left">
+            <div class="box-h">
+              <div class="box-t">今日<span class="tag" id="trip-today-date">—</span></div>
+            </div>
+            <div class="stats" id="trip-sum"></div>
+          </div>
+          <div class="trackbox"><canvas class="track" id="track"></canvas></div>
+        </div>
+        <div class="box">
+          <div class="box-h">
+            <div class="box-t">记录<span class="tag" id="trip-total">—</span></div>
+            <div class="seg" id="trip-mode">
+              <button data-mode="seg" class="on">分段</button>
+              <button data-mode="day">日期</button>
+            </div>
+          </div>
+          <table class="tbl" id="trip-tbl"></table>
+          <div class="pager" id="trip-pager"></div>
+        </div>
+      </div>
+
+      <div id="trip-l2" style="display:none">
+        <div class="grid2">
+          <div class="box">
+            <div class="box-h det-h">
+              <button class="iconbtn" id="trip-back">
+                <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+              </button>
+              <div class="det-t"><div class="box-t" id="det-title">—</div></div>
+            </div>
+            <div class="stats" id="det-sum"></div>
+          </div>
+          <div class="box">
+            <div class="box-h"><div class="box-t">速度<span class="tag">km/h</span></div>
+              <div class="peak" id="pk-spd">—</div></div>
+            <canvas class="chart" id="ch-spd"></canvas>
+          </div>
+          <div class="box">
+            <div class="box-h"><div class="box-t">海拔<span class="tag">m</span></div>
+              <div class="peak" id="pk-alt">—</div></div>
+            <canvas class="chart" id="ch-alt"></canvas>
+          </div>
+          <div class="box">
+            <div class="box-h"><div class="box-t">电流<span class="tag">A</span></div>
+              <div class="peak" id="pk-cur">—</div></div>
+            <canvas class="chart" id="ch-cur"></canvas>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <div class="pane" id="pane-collect">
+    <!-- ============ 配置 ============ -->
+    <div class="pane" id="pane-config">
+      <div id="screens"></div>
+
       <div class="box">
-        <div class="box-h">
-          <div class="box-t">采集<span class="tag">全局</span></div>
-        </div>
+        <div class="box-h"><div class="box-t">数据采集</div></div>
         <div class="row">
-          <div class="k">刷新周期</div>
+          <div class="k">采样周期</div>
           <div class="v"><span class="seg" id="refresh"></span></div>
         </div>
       </div>
+
+      <div class="box">
+        <div class="box-h"><div class="box-t">行程记录</div></div>
+        <div class="split">
+          <div class="split-l">
+            <div class="row">
+              <div class="k">启用</div>
+              <div class="v" id="trip-en"></div>
+            </div>
+            <div class="row">
+              <div class="k">存储位置</div>
+              <div class="v"><span class="seg" id="trip-store"></span></div>
+            </div>
+            <div class="row">
+              <div class="k">保留天数</div>
+              <div class="v"><span class="seg" id="trip-retain"></span></div>
+            </div>
+            <div class="row">
+              <div class="k">写入间隔</div>
+              <div class="v"><span class="seg" id="trip-flush"></span></div>
+            </div>
+            <div class="hint warn" id="trip-db" style="display:none"></div>
+          </div>
+
+          <div class="split-r">
+            <div class="sub-t">数据备份</div>
+            <button class="act bk" id="btn-backup">
+              <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/></svg>
+              备份到 Download
+            </button>
+            <button class="act im" id="btn-import">
+              <svg viewBox="0 0 24 24"><path d="M12 21V9"/><path d="M7 13l5-5 5 5"/><path d="M4 4h16"/></svg>
+              从 Download 导入
+            </button>
+            <div class="hint">整个数据目录（页面、配置、数据库）同步到
+              <b>Download/ov.dash</b>，导入则反过来覆盖。</div>
+          </div>
+        </div>
+      </div>
+
     </div>
 
+    <!-- ============ 接口 ============ -->
     <div class="pane" id="pane-http">
-      <div class="box">
-        <div class="box-h">
-          <div class="box-t">HTTP 接口<span class="tag">只读，默认关闭</span></div>
+      <div class="grid2">
+        <div class="box">
+          <div class="box-h"><div class="box-t">服务<span class="tag">HTTP</span></div></div>
+          <div class="row">
+            <div class="k">启用</div>
+            <div class="v" id="http-en"></div>
+          </div>
+          <div class="row">
+            <div class="k">端口</div>
+            <div class="v"><button class="val" id="http-port">8787</button></div>
+          </div>
+          <div class="row">
+            <div class="k">地址</div>
+            <div class="v"><span class="url" id="http-url">—</span></div>
+          </div>
         </div>
-        <div class="row">
-          <div class="k">启用</div>
-          <div class="v" id="http-en"></div>
+
+        <div class="box">
+          <div class="box-h"><div class="box-t">接口<span class="tag">JSON</span></div></div>
+          <div class="api">
+            <div class="api-r"><code>/json</code><span>全部字段的当前快照</span></div>
+            <div class="api-r"><code>/json?keys=A,B</code><span>仅返回指定字段</span></div>
+            <div class="api-r"><code>/health</code><span>服务状态与数据新鲜度</span></div>
+            <div class="api-r"><code>/trips?page=&amp;size=</code><span>行程记录，分页</span></div>
+            <div class="api-r"><code>/trips/{id}?step=</code><span>单段行程汇总与曲线采样</span></div>
+            <div class="api-r"><code>/stats?days=</code><span>按日聚合统计</span></div>
+            <div class="api-r"><code>/db</code><span>下载行程数据库快照</span></div>
+          </div>
         </div>
-        <div class="row">
-          <div class="k">端口</div>
-          <div class="v"><button class="val" id="http-port">8787</button></div>
-        </div>
-        <div class="row">
-          <div class="k">地址</div>
-          <div class="v"><span class="url" id="http-url">—</span></div>
-        </div>
-        <div class="hint">接口：<b>/json</b> 全量快照，<b>/json?keys=SPEED,SOC</b> 只取指定字段，<b>/health</b> 探活。</div>
       </div>
     </div>
 
+    <!-- ============ 关于 ============ -->
     <div class="pane" id="pane-about">
       <div class="box">
-        <div class="box-h">
-          <div class="box-t">关于<span class="tag">ov.dash</span></div>
-        </div>
+        <div class="box-h"><div class="box-t">关于<span class="tag">MGx 车机仪表盘</span></div></div>
         <div class="row"><div class="k">版本</div><div class="v" id="ab-ver">—</div></div>
         <div class="row"><div class="k">源码</div><div class="v"><span class="url">https://github.com/kicer/mg4-dashboard</span></div></div>
         <div class="row"><div class="k">数据目录</div><div class="v"><span class="url" id="ab-root">—</span></div></div>
+        <div class="row"><div class="k">行程库</div><div class="v"><span class="url" id="ab-db">—</span></div></div>
         <div class="row"><div class="k">局域网 IP</div><div class="v"><span class="url" id="ab-ip">—</span></div></div>
         <div class="row"><div class="k">无障碍</div><div class="v" id="ab-a11y">—</div></div>
       </div>
     </div>
   </div>
 </div>
+
+<div class="tmask" id="tmask"></div>
 <div class="toast" id="toast"></div>
 <div class="mask" id="mask"></div>
 <div class="sheet" id="sheet">
@@ -191,18 +391,10 @@
 
 <script>
 var info = null, cfg = null, pages = [];
-/* 按 tab 记脏：屏幕改了必须重建 WebView，其余两项只热更新标量 */
-var dirty = { screens: false, collect: false, http: false };
-
-function markDirty(tab) {
-  dirty[tab] = true;
-  document.getElementById('save').style.display = 'block';
-}
-
-function clearDirty() {
-  dirty = { screens: false, collect: false, http: false };
-  document.getElementById('save').style.display = 'none';
-}
+var dirty = false;
+var tripMode = 'seg', tripPage = 1, tripSize = 12, tripTotal = 0;
+/* 屏幕配置的快照：保存时比一下，没改屏幕就走轻量重载，别把曲线清掉 */
+var screensSnap = '';
 
 function fullPath(h) {
   if (!h) return '';
@@ -222,9 +414,36 @@ function el(tag, cls, text) {
   return e;
 }
 
-/* 切 tab：只改显示，DOM 不重建，输入框的值和下拉选中态都不会丢 */
+/* ---------- 脏标记 + 保存栏 ---------- */
+function markDirty() {
+  if (dirty) return;
+  dirty = true;
+  document.getElementById('save').style.display = 'block';
+}
+
+function clearDirty() {
+  dirty = false;
+  document.getElementById('save').style.display = 'none';
+}
+
+/* ---------- toast ---------- */
+var toastTimer = null;
+function toast(text, bad) {
+  var t = document.getElementById('toast');
+  var m = document.getElementById('tmask');
+  t.textContent = (bad ? '✗  ' : '✓  ') + text;
+  t.className = bad ? 'toast show bad' : 'toast show';
+  m.className = 'tmask show';
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () {
+    t.className = 'toast';
+    m.className = 'tmask';
+  }, 1600);
+}
+
+/* ---------- tab ---------- */
 function switchTab(name) {
-  closeSheet();          /* 抽屉开着时切 tab，先把抽屉收回去 */
+  closeSheet();
   var tabs = document.querySelectorAll('.tab');
   for (var i = 0; i < tabs.length; i++) {
     var on = tabs[i].getAttribute('data-pane') === name;
@@ -235,9 +454,10 @@ function switchTab(name) {
     var on2 = panes[j].id === 'pane-' + name;
     panes[j].className = on2 ? 'pane on' : 'pane';
   }
+  if (name === 'trips') loadTrips();
 }
 
-/* 底部抽屉：pages 按目录分组，当前项高亮，点一下就选 */
+/* ---------- 底部抽屉 ---------- */
 function openSheet(title, cur, onPick) {
   document.getElementById('sheet-h').textContent = title;
   var b = document.getElementById('sheet-b');
@@ -257,7 +477,6 @@ function openSheet(title, cur, onPick) {
     groups[p.dir].appendChild(it);
   });
 
-  /* 配置指向的文件可能不在扫描目录里，补一条，否则看起来像没选中 */
   if (!seen && cur) {
     var miss = el('div', 'sheet-i on', cfgPath(cur) + '（文件不存在）');
     miss.onclick = closeSheet;
@@ -273,22 +492,19 @@ function closeSheet() {
   document.getElementById('sheet').className = 'sheet';
 }
 
-/* 只重建「屏幕」pane：扫完 U 盘补页面列表时会被再调一次 */
+/* ---------- 屏幕卡片 ---------- */
 function renderScreens() {
   var wrap = document.getElementById('screens');
   wrap.innerHTML = '';
 
-  cfg.screens.forEach(function (s, i) {
+  cfg.screens.forEach(function (s) {
     var box = el('div', 'box');
     var head = el('div', 'box-h');
-
     var title = el('div', 'box-t', s.display === 0 ? '主屏' : ('副屏 ' + s.display));
     title.appendChild(el('span', 'tag', 'display ' + s.display));
     head.appendChild(title);
     box.appendChild(head);
 
-    /* 显示模式三选一：放进正文跟「页面」对齐，不占标题栏
-       两者组合里有四种，但「关掉 + 仅桌面」没意义 */
     var mode = !s.enabled ? 'off' : (s.onlyOnDesktop ? 'desktop' : 'always');
     var mseg = el('span', 'seg');
     [['off', '关闭'], ['desktop', '仅桌面时显示'], ['always', '一直显示']].forEach(function (m) {
@@ -300,7 +516,7 @@ function renderScreens() {
         for (var j = 0; j < bs.length; j++) {
           bs[j].className = bs[j] === b ? 'on' : '';
         }
-        markDirty('screens');
+        markDirty();
       };
       mseg.appendChild(b);
     });
@@ -314,43 +530,91 @@ function renderScreens() {
     var row = el('div', 'row');
     row.appendChild(el('div', 'k', '页面'));
     var v = el('div', 'v');
-
-    /* 不用 <select>：车机自带的那个下拉是系统控件，样式改不了、点击区域也小 */
     var cur = fullPath(s.html);
     var pbtn = el('button', 'val page', cfgPath(s.html) || '（未选择）');
     pbtn.onclick = function () {
       openSheet('选择页面', cur, function (path) {
         s.html = cfgPath(path);
         pbtn.textContent = cfgPath(path);
-        markDirty('screens');
+        markDirty();
       });
     };
     v.appendChild(pbtn);
-
     row.appendChild(v);
     box.appendChild(row);
     wrap.appendChild(box);
   });
 }
 
-function mkCheck(text, on, cb) {
-  var l = el('label', 'chk');
-  var c = document.createElement('input');
-  c.type = 'checkbox';
-  c.checked = !!on;
-  c.onchange = function () { cb(c.checked); };
-  l.appendChild(c);
-  l.appendChild(document.createTextNode(text));
-  return l;
+/* ---------- 分段按钮工厂 ---------- */
+function segFill(id, list, get, set) {
+  var seg = document.getElementById(id);
+  seg.innerHTML = '';
+  list.forEach(function (item) {
+    var on = get() === item[0];
+    var b = el('button', on ? 'on' : null, item[1]);
+    b.onclick = function () {
+      set(item[0]);
+      var bs = seg.getElementsByTagName('button');
+      for (var j = 0; j < bs.length; j++) {
+        bs[j].className = bs[j] === b ? 'on' : '';
+      }
+    };
+    seg.appendChild(b);
+  });
 }
 
-/* HTTP 接口卡片：开关 + 端口，地址跟着 IP 和端口实时算 */
+/* ---------- 配置页 ---------- */
+function renderConfig() {
+  renderScreens();
+  segFill('refresh', [[500, '500 ms'], [1000, '1000 ms'], [2000, '2000 ms'], [5000, '5000 ms']],
+    function () { return cfg.refresh; },
+    function (v) { cfg.refresh = v; markDirty(); });
+
+  segFill('trip-store', [['internal', '内部存储'], ['usb', 'U 盘']],
+    function () { return cfg.trip.storage; },
+    function (v) { cfg.trip.storage = v; markDirty(); });
+
+  segFill('trip-retain', [[30, '30 天'], [90, '90 天'], [180, '180 天'], [365, '1 年']],
+    function () { return cfg.trip.retainDays; },
+    function (v) { cfg.trip.retainDays = v; markDirty(); });
+
+  segFill('trip-flush', [[10, '10 秒'], [30, '30 秒'], [60, '60 秒']],
+    function () { return cfg.trip.flushSec; },
+    function (v) { cfg.trip.flushSec = v; markDirty(); });
+
+  var en = document.getElementById('trip-en');
+  en.innerHTML = '';
+  en.appendChild(mkCheck('记录行程', cfg.trip.enabled, function (v) {
+    cfg.trip.enabled = v;
+    markDirty();
+  }));
+
+  /* 只在异常时给提示，正常状态不占地方 */
+  var db = document.getElementById('trip-db');
+  var warn = '';
+  if (!cfg.trip.enabled) {
+    warn = '行程记录已关闭';
+  } else if (cfg.trip.storage === 'usb' && !info.usb) {
+    warn = '未检测到 U 盘：选 U 盘存储但没插盘时不会记录，也不会降级到内部存储。';
+  } else if (!info.tripDb) {
+    warn = '行程库未打开，请检查存储位置';
+  }
+  db.textContent = warn;
+  db.style.display = warn ? 'block' : 'none';
+}
+
+/* ---------- 接口页 ---------- */
 function renderHttp() {
   var h = cfg.http;
-  if (!h.port) h.port = 8787;      /* 老配置里可能没有 http 段 */
+  if (!h.port) h.port = 8787;
   var box = document.getElementById('http-en');
   box.innerHTML = '';
-  box.appendChild(mkCheck('开启', h.enabled, function (v) { h.enabled = v; updUrl(); markDirty('http'); }));
+  box.appendChild(mkCheck('开启', h.enabled, function (v) {
+    h.enabled = v;
+    updUrl();
+    markDirty();
+  }));
 
   var pbtn = document.getElementById('http-port');
   pbtn.textContent = h.port;
@@ -364,15 +628,6 @@ function renderHttp() {
   updUrl();
 }
 
-/* 原生输入框回调：端口改了刷新地址显示 */
-window.onPortInput = function (v) {
-  var n = parseInt(v, 10);
-  if (!n || n < 1024 || n > 65535) return;
-  cfg.http.port = n;
-  renderHttp();
-  markDirty('http');
-};
-
 function updUrl() {
   var h = cfg.http, t = document.getElementById('http-url');
   if (!h.enabled) {
@@ -380,38 +635,479 @@ function updUrl() {
   } else if (!info.ip) {
     t.textContent = '未连接局域网，外部无法访问';
   } else {
-    t.textContent = 'http://' + info.ip + ':' + h.port + '/json';
+    t.textContent = 'http://' + info.ip + ':' + h.port;
   }
 }
 
+window.onPortInput = function (v) {
+  var n = parseInt(v, 10);
+  if (!n || n < 1024 || n > 65535) return;
+  cfg.http.port = n;
+  renderHttp();
+  markDirty();
+};
+
+function mkCheck(text, on, cb) {
+  var l = el('label', 'chk');
+  var c = document.createElement('input');
+  c.type = 'checkbox';
+  c.checked = !!on;
+  c.onchange = function () { cb(c.checked); };
+  l.appendChild(c);
+  l.appendChild(document.createTextNode(text));
+  return l;
+}
+
+/* ---------- 关于 ---------- */
 function renderAbout() {
   document.getElementById('ver').textContent = 'v' + (info.ver || '?');
   document.getElementById('ab-ver').textContent = 'v' + (info.ver || '?');
   document.getElementById('ab-root').textContent = info.root || '—';
+  document.getElementById('ab-db').textContent = info.tripDb || '（未打开）';
   document.getElementById('ab-ip').textContent = info.ip || '未连接局域网';
   var a = document.getElementById('ab-a11y');
   a.className = info.a11y ? 'ok' : 'warn';
   a.textContent = info.a11y ? '已开启' : '未开启';
 }
 
-/* 刷新周期：选项就四个，直接铺开 */
-function renderRefresh() {
-  var seg = document.getElementById('refresh');
-  seg.innerHTML = '';
-  [500, 1000, 2000, 5000].forEach(function (v) {
-    var b = el('button', cfg.refresh === v ? 'on' : null, v + ' ms');
-    b.onclick = function () {
-      cfg.refresh = v;
-      var bs = seg.getElementsByTagName('button');
-      for (var j = 0; j < bs.length; j++) {
-        bs[j].className = bs[j] === b ? 'on' : '';
-      }
-      markDirty('collect');
-    };
-    seg.appendChild(b);
-  });
+/* ---------- 行程 ---------- */
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+function fmtTime(ms, withDate) {
+  var d = new Date(ms);
+  var hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  return withDate ? (pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + hm) : hm;
 }
 
+function fmtDur(sec) {
+  sec = Math.round(sec);
+  var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  if (h > 0) return h + 'h' + pad2(m) + 'm';
+  return m + '分';
+}
+
+function fmtKm(meter) { return (meter / 1000).toFixed(1) + ' km'; }
+function fmtKwh(wh) { return (wh / 1000).toFixed(1) + ' kWh'; }
+
+function kwh100(odoMeter, wh) {
+  if (!odoMeter || odoMeter < 50) return '—';
+  return (wh / odoMeter * 100).toFixed(1);
+}
+
+function statBox(label, value, unit) {
+  var d = el('div', 'stat');
+  d.appendChild(el('span', 'k', label));
+  var b = el('b', null, value);
+  if (unit) b.appendChild(el('i', null, unit));
+  d.appendChild(b);
+  return d;
+}
+
+function kmOf(m) { return (m / 1000).toFixed(1); }
+function kwhOf(wh) { return (wh / 1000).toFixed(1); }
+
+function todayKey() {
+  var d = new Date();
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+
+function loadTrips() {
+  if (!window.dash || !dash.trips) return;
+
+  /* 今日汇总 */
+  var st;
+  /* 按配置的保留天数取：今日卡片只用其中 day=今天 那行，日期表格展示全部 */
+  var span = (cfg.trip && cfg.trip.retainDays) || 90;
+  try { st = JSON.parse(dash.tripStats(span)); } catch (e) { st = { rows: [] }; }
+  var today = todayKey(), row = null;
+  (st.rows || []).forEach(function (r) { if (r.day === today) row = r; });
+
+  var sum = document.getElementById('trip-sum');
+  sum.innerHTML = '';
+  var d = new Date();
+  document.getElementById('trip-today-date').textContent =
+    d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+
+  var av = row ? avgKmh(row.m, row.s) : '—';
+  sum.appendChild(statBox('累计里程', row ? kmOf(row.m) : '0.0', 'km'));
+  sum.appendChild(statBox('行车时长', row ? Math.round(row.s / 60) : '0', '分钟'));
+  sum.appendChild(statBox('用电量', row ? kwhOf(row.wh) : '0.0', 'kWh'));
+  sum.appendChild(statBox('平均能耗', row ? kwh100(row.m, row.wh) : '—',
+    row ? 'kWh/100km' : ''));
+  sum.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
+  sum.appendChild(statBox('最高时速', row ? (row.mx / 10).toFixed(0) : '—',
+    row ? 'km/h' : ''));
+
+  drawTodayTrack();
+
+  if (tripMode === 'seg') loadTripSeg(); else loadTripDay(st);
+}
+
+function loadTripSeg() {
+  var r;
+  try { r = JSON.parse(dash.trips(tripPage, tripSize)); } catch (e) { r = { total: 0, rows: [] }; }
+  tripTotal = r.total || 0;
+
+  var t = document.getElementById('trip-tbl');
+  t.innerHTML = '';
+  var tr = el('tr');
+  ['行程开始', '结束时间', '行车时长', '小计里程', '平均时速', '用电量', '平均能耗']
+    .forEach(function (h, i) {
+      tr.appendChild(el('th', i > 1 ? 'num' : null, h));
+    });
+  t.appendChild(tr);
+
+  (r.rows || []).forEach(function (x) {
+    var row = el('tr', 'row-t');
+    row.appendChild(el('td', null, fmtTime(x.start, true)));
+    row.appendChild(el('td', null, fmtTime(x.end, true)));
+    row.appendChild(el('td', 'num', fmtDur(x.dur)));
+    row.appendChild(el('td', 'num', kmOf(x.odo) + ' km'));
+    row.appendChild(el('td', 'num', avgKmhText(x.odo, x.dur)));
+    row.appendChild(el('td', 'num', kwhOf(x.wh) + ' kWh'));
+    row.appendChild(el('td', 'num', kwh100(x.odo, x.wh)));
+    row.onclick = function () { showDetail(x.id); };
+    t.appendChild(row);
+  });
+
+  if (!r.rows || !r.rows.length) {
+    var e = el('tr');
+    var td = el('td', 'dim', '还没有行程记录');
+    td.colSpan = 7;
+    e.appendChild(td);
+    t.appendChild(e);
+  }
+
+  document.getElementById('trip-total').textContent = tripTotal ? ('共 ' + tripTotal + ' 段') : '';
+  renderPager();
+}
+
+function loadTripDay(st) {
+  var t = document.getElementById('trip-tbl');
+  t.innerHTML = '';
+  var tr = el('tr');
+  ['日期', '行程段数', '小计里程', '行车时长', '平均时速', '用电量', '平均能耗']
+    .forEach(function (h, i) {
+      tr.appendChild(el('th', i > 0 ? 'num' : null, h));
+    });
+  t.appendChild(tr);
+
+  (st.rows || []).forEach(function (x) {
+    var s = String(x.day);
+    var row = el('tr', 'row-t');
+    row.appendChild(el('td', null, s.substring(0, 4) + '-' + s.substring(4, 6) + '-' + s.substring(6, 8)));
+    row.appendChild(el('td', 'num', x.n + ' 段'));
+    row.appendChild(el('td', 'num', kmOf(x.m) + ' km'));
+    row.appendChild(el('td', 'num', fmtDur(x.s)));
+    row.appendChild(el('td', 'num', avgKmhText(x.m, x.s)));
+    row.appendChild(el('td', 'num', kwhOf(x.wh) + ' kWh'));
+    row.appendChild(el('td', 'num', kwh100(x.m, x.wh)));
+    row.onclick = function () { showDayDetail(x.day); };
+    t.appendChild(row);
+  });
+
+  if (!st.rows || !st.rows.length) {
+    var e = el('tr');
+    var td = el('td', 'dim', '还没有记录');
+    td.colSpan = 7;
+    e.appendChild(td);
+    t.appendChild(e);
+  }
+  document.getElementById('trip-total').textContent = '';
+  document.getElementById('trip-pager').innerHTML = '';
+}
+
+/* 今日轨迹：跟主屏罗盘卡一个样子——圆形刻度环 + 十字 + 方位，北向上，橙色折线 */
+function drawTodayTrack() {
+  var cv = document.getElementById('track');
+  var w = cv.clientWidth || 260, h = cv.clientHeight || 240;
+  var dpr = window.devicePixelRatio || 1;
+  cv.width = w * dpr;
+  cv.height = h * dpr;
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  var cx = w / 2, cy = h / 2;
+  var r = Math.min(w, h) / 2 - 8;
+
+  /* 背景环 + 十字 + 方位字母，没轨迹时也画 */
+  ctx.strokeStyle = 'rgba(0,229,255,.30)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.55, 0, Math.PI * 2); ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(0,229,255,.16)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
+  ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy);
+  ctx.stroke();
+
+  ctx.font = '500 11px -apple-system, sans-serif';
+  ctx.fillStyle = 'rgba(120,190,215,.45)';
+  ctx.textAlign = 'center';
+  ctx.fillText('N', cx, cy - r + 13);
+  ctx.fillText('S', cx, cy + r - 3);
+  ctx.fillText('W', cx - r + 8, cy + 4);
+  ctx.fillText('E', cx + r - 8, cy + 4);
+  ctx.textAlign = 'left';
+
+  var pts = [];
+  try {
+    var d = JSON.parse(dash.track(todayKey(), 400));
+    pts = (d && d.points) || [];
+  } catch (e) {
+    pts = [];
+  }
+
+  if (pts.length < 2) {
+    ctx.textAlign = 'center';
+    ctx.font = '14px -apple-system, "Noto Sans CJK SC", sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.22)';
+    ctx.fillText('无轨迹数据', cx, cy + r * 0.55 + 22);
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  /* 经纬度 ×1e7 → 米，以首点为原点 */
+  var lat0 = pts[0][0] / 1e7, lon0 = pts[0][1] / 1e7;
+  var mLat = 110540, mLon = 111320 * Math.cos(lat0 * Math.PI / 180);
+  var minE = 1e18, maxE = -1e18, minN = 1e18, maxN = -1e18;
+  var es = [], ns = [];
+  for (var i = 0; i < pts.length; i++) {
+    var e = (pts[i][1] / 1e7 - lon0) * mLon;
+    var n = (pts[i][0] / 1e7 - lat0) * mLat;
+    es.push(e); ns.push(n);
+    if (e < minE) minE = e;
+    if (e > maxE) maxE = e;
+    if (n < minN) minN = n;
+    if (n > maxN) maxN = n;
+  }
+
+  /* 跟主屏完全一致：外接对角线当半径，收进 0.92r 的圆里 */
+  var cE = (minE + maxE) / 2, cN = (minN + maxN) / 2;
+  var halfE = (maxE - minE) / 2, halfN = (maxN - minN) / 2;
+  var far = Math.max(Math.sqrt(halfE * halfE + halfN * halfN), 60);
+  var sc = (r * 0.92) / far;
+
+  var px = function (i) { return cx + (es[i] - cE) * sc; };
+  var py = function (i) { return cy - (ns[i] - cN) * sc; };
+
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,167,38,.78)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(0));
+  for (var k = 1; k < pts.length; k++) ctx.lineTo(px(k), py(k));
+  ctx.stroke();
+
+  /* 起点绿、终点青（跟主屏当前位置同色） */
+  var last = pts.length - 1;
+  ctx.fillStyle = 'rgba(102,217,160,.95)';
+  ctx.beginPath(); ctx.arc(px(0), py(0), 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(0,229,255,.95)';
+  ctx.beginPath(); ctx.arc(px(last), py(last), 4.5, 0, Math.PI * 2); ctx.fill();
+}
+
+/* 平均时速：里程 km / 时长 h。只返回数字，单位由调用方拼（表格要连单位，指标卡要单独小字） */
+function avgKmh(meter, sec) {
+  if (!sec || sec < 10) return '—';
+  return ((meter / 1000) / (sec / 3600)).toFixed(1);
+}
+
+function avgKmhText(meter, sec) {
+  var v = avgKmh(meter, sec);
+  return v === '—' ? v : v + ' km/h';
+}
+
+function renderPager() {
+  var p = document.getElementById('trip-pager');
+  p.innerHTML = '';
+  var pages = Math.max(1, Math.ceil(tripTotal / tripSize));
+  var prev = el('button', 'btn ghost', '上一页');
+  var next = el('button', 'btn ghost', '下一页');
+  prev.disabled = tripPage <= 1;
+  next.disabled = tripPage >= pages;
+  prev.onclick = function () { if (tripPage > 1) { tripPage--; loadTripSeg(); } };
+  next.onclick = function () { if (tripPage < pages) { tripPage++; loadTripSeg(); } };
+  p.appendChild(prev);
+  p.appendChild(el('span', null, tripPage + ' / ' + pages));
+  p.appendChild(next);
+}
+
+function showDetail(id) {
+  var d;
+  try { d = JSON.parse(dash.tripDetail(id, 5)); } catch (e) { d = {}; }
+  var t = d.trip;
+  if (!t) { toast('读取失败', true); return; }
+
+  document.getElementById('trip-l1').style.display = 'none';
+  document.getElementById('trip-l2').style.display = 'block';
+
+  document.getElementById('det-title').textContent =
+    fmtTime(t.start, true) + '  —  ' + fmtTime(t.end);
+
+  var s = document.getElementById('det-sum');
+  s.innerHTML = '';
+  s.appendChild(statBox('行车时长', Math.round(t.dur / 60), '分钟'));
+  s.appendChild(statBox('小计里程', kmOf(t.odo), 'km'));
+  s.appendChild(statBox('用电量', kwhOf(t.wh), 'kWh'));
+  s.appendChild(statBox('平均能耗', kwh100(t.odo, t.wh), 'kWh/100km'));
+  var av = avgKmh(t.odo, t.dur);
+  s.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
+  s.appendChild(statBox('SOC', (t.soc_a / 10).toFixed(0) + '→' + (t.soc_b / 10).toFixed(0), '%'));
+
+  drawCharts(d.points || []);
+}
+
+/* 单日详情：汇总 + 全天曲线 */
+function showDayDetail(day) {
+  var d;
+  try { d = JSON.parse(dash.tripDay(day, 5)); } catch (e) { d = {}; }
+  if (d.day == null) { toast('读取失败', true); return; }
+
+  document.getElementById('trip-l1').style.display = 'none';
+  document.getElementById('trip-l2').style.display = 'block';
+
+  var s = String(day);
+  document.getElementById('det-title').textContent =
+    s.substring(0, 4) + '-' + s.substring(4, 6) + '-' + s.substring(6, 8) + ' 全天';
+
+  var sum = document.getElementById('det-sum');
+  sum.innerHTML = '';
+  sum.appendChild(statBox('行车时长', Math.round(d.dur / 60), '分钟'));
+  sum.appendChild(statBox('小计里程', kmOf(d.odo), 'km'));
+  sum.appendChild(statBox('用电量', kwhOf(d.wh), 'kWh'));
+  sum.appendChild(statBox('平均能耗', kwh100(d.odo, d.wh), 'kWh/100km'));
+  var av = avgKmh(d.odo, d.dur);
+  sum.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
+  sum.appendChild(statBox('行程段数', d.n, '段'));
+
+  drawCharts(d.points || []);
+}
+
+function drawCharts(pts) {
+  drawChart('ch-spd', pts, 1, '#00e5ff', 0.1, 20, 60);
+  drawChart('ch-alt', pts, 3, '#ffb020', 1, 20, 40);
+  drawChart('ch-cur', pts, 2, '#66d9a0', 0.1, 50, 100);
+  setPeak('pk-spd', pts, 1, 0.1, 'km/h');
+  setPeak('pk-alt', pts, 3, 1, 'm');
+  setPeak('pk-cur', pts, 2, 0.1, 'A');
+}
+
+/* 卡片标题右侧的「最高 xxx」 */
+function setPeak(id, pts, idx, scale, unit) {
+  var box = document.getElementById(id);
+  var mx = -Infinity;
+  for (var i = 0; i < pts.length; i++) {
+    var v = pts[i][idx] * scale;
+    if (idx === 3 && v < -1000) continue;
+    if (v > mx) mx = v;
+  }
+  if (mx === -Infinity) {
+    box.textContent = '—';
+    return;
+  }
+  box.innerHTML = '最高 <b>' + Math.round(mx) + '</b> ' + unit;
+}
+
+/* 量程：按实际值动态取，但取整到固定台阶，避免小抖动让比例反复变；
+   跨度不足时撑到最小跨度，免得一条直线被放大成锯齿 */
+function niceRange(lo, hi, step, minSpan) {
+  if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1; }
+  if (hi - lo < minSpan) {
+    var mid = (lo + hi) / 2;
+    lo = mid - minSpan / 2;
+    hi = mid + minSpan / 2;
+  }
+  return [Math.floor(lo / step) * step, Math.ceil(hi / step) * step];
+}
+
+function drawChart(id, pts, idx, color, scale, step, minSpan) {
+  var cv = document.getElementById(id);
+  var w = cv.clientWidth || 900, h = cv.clientHeight || 170;
+  var dpr = window.devicePixelRatio || 1;
+  cv.width = w * dpr;
+  cv.height = h * dpr;
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  if (!pts.length) {
+    ctx.fillStyle = 'rgba(255,255,255,.25)';
+    ctx.font = '16px sans-serif';
+    ctx.fillText('无数据', 12, h / 2);
+    return;
+  }
+
+  var lo = Infinity, hi = -Infinity;
+  pts.forEach(function (p) {
+    var v = p[idx] * scale;
+    if (idx === 3 && v < -1000) return;      /* 无效海拔 */
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  });
+  if (lo === Infinity) { lo = 0; hi = 1; }
+  var rg = niceRange(lo, hi, step, minSpan);
+  lo = rg[0];
+  hi = rg[1];
+  var span = hi - lo;
+  var padT = 14, padB = 22;
+  var x = function (i) { return 6 + i * (w - 12) / Math.max(1, pts.length - 1); };
+
+  var y = function (v) { return padT + (1 - (v - lo) / span) * (h - padT - padB); };
+  /* 网格：三条横线 */
+  ctx.strokeStyle = 'rgba(255,255,255,.06)';
+  ctx.lineWidth = 1;
+  for (var g = 0; g < 3; g++) {
+    var gy = padT + g * (h - padT - padB) / 2;
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(w, gy);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  var started = false;
+  for (var i = 0; i < pts.length; i++) {
+    var v2 = pts[i][idx] * scale;
+    if (idx === 3 && v2 < -1000) { started = false; continue; }
+    if (!started) { ctx.moveTo(x(i), y(v2)); started = true; }
+    else ctx.lineTo(x(i), y(v2));
+  }
+  ctx.stroke();
+
+  /* 上下界标注 */
+  ctx.fillStyle = 'rgba(255,255,255,.45)';
+  ctx.font = '14px sans-serif';
+  ctx.fillText(hi.toFixed(idx === 3 ? 0 : 1), 8, padT + 12);
+  ctx.fillText(lo.toFixed(idx === 3 ? 0 : 1), 8, h - 8);
+}
+
+/* ---------- 保存 ---------- */
+function saveAll() {
+  var err;
+  /* 屏幕改了才需要重建 WebView，其余项走轻量重载，别把曲线清掉 */
+  var full = JSON.stringify(cfg.screens) !== screensSnap;
+  try {
+    cfg.refresh = parseInt(cfg.refresh, 10) || 1000;
+    err = dash.save(JSON.stringify(cfg), full);
+  } catch (e) {
+    err = String(e);
+  }
+  if (err) {
+    toast('保存失败：' + err, true);
+  } else {
+    screensSnap = JSON.stringify(cfg.screens);
+    clearDirty();
+    toast('已保存');
+  }
+}
+
+/* ---------- 启动 ---------- */
 function load() {
   try {
     info = JSON.parse(dash.info());
@@ -428,13 +1124,14 @@ function load() {
   if (!cfg.screens) cfg.screens = [];
   if (!cfg.http) cfg.http = { enabled: false, port: 8787 };
   if (!cfg.refresh) cfg.refresh = 1000;
+  if (!cfg.trip) cfg.trip = { enabled: true, storage: 'internal', retainDays: 90, flushSec: 30 };
+  screensSnap = JSON.stringify(cfg.screens);
 
-  renderRefresh();
+  renderConfig();
   renderHttp();
   renderAbout();
-  renderScreens();
+  loadTrips();
 
-  /* 页面列表要扫 U 盘，可能很慢。先让首屏出来，稍后再补下拉项 */
   setTimeout(loadPages, 30);
 }
 
@@ -452,31 +1149,48 @@ for (var ti = 0; ti < tabs.length; ti++) {
   tabs[ti].onclick = function () { switchTab(this.getAttribute('data-pane')); };
 }
 
-/* 飘一下就没的提示：1.6 秒后自动淡出 */
-var toastTimer = null;
-function toast(text, bad) {
-  var t = document.getElementById('toast');
-  t.textContent = (bad ? '✗  ' : '✓  ') + text;
-  t.className = bad ? 'toast show bad' : 'toast show';
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { t.className = 'toast'; }, 1600);
-}
-
 document.getElementById('mask').onclick = closeSheet;
 
-document.getElementById('save').onclick = function () {
-  var btn = this;
-  btn.disabled = true;
-  cfg.refresh = parseInt(cfg.refresh, 10) || 1000;
-  var err = dash.save(JSON.stringify(cfg), dirty.screens);
-  btn.disabled = false;
+document.getElementById('trip-mode').onclick = function (e) {
+  var b = e.target;
+  if (b.tagName !== 'BUTTON') return;
+  tripMode = b.getAttribute('data-mode');
+  var bs = this.getElementsByTagName('button');
+  for (var i = 0; i < bs.length; i++) bs[i].className = bs[i] === b ? 'on' : '';
+  tripPage = 1;
+  loadTrips();
+};
 
-  if (err) {
-    toast('保存失败：' + err, true);
-  } else {
-    clearDirty();
-    toast('已保存');
+document.getElementById('trip-back').onclick = function () {
+  document.getElementById('trip-l2').style.display = 'none';
+  document.getElementById('trip-l1').style.display = 'block';
+};
+
+document.getElementById('save').onclick = saveAll;
+
+/* 备份：整个数据目录 → Download/ov.dash */
+document.getElementById('btn-backup').onclick = function () {
+  var err = dash.backupAll();
+  toast(err ? ('备份失败：' + err) : '已备份到 Download/ov.dash', !!err);
+};
+
+/* 导入会覆盖配置和页面，点两次才执行，不用弹框（车机输入法不稳） */
+var importArmed = 0;
+document.getElementById('btn-import').onclick = function () {
+  var btn = this;
+  var now = Date.now();
+  if (now - importArmed > 4000) {
+    importArmed = now;
+    btn.textContent = '再点一次确认';
+    setTimeout(function () {
+      if (Date.now() - importArmed >= 4000) btn.textContent = '导入';
+    }, 4000);
+    return;
   }
+  importArmed = 0;
+  btn.textContent = '导入';
+  var err = dash.importAll();
+  toast(err ? ('导入失败：' + err) : '已导入，正在重载', !!err);
 };
 
 document.getElementById('close').addEventListener('click', function () {
