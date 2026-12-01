@@ -5,6 +5,8 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -37,8 +39,11 @@ final class HttpFeed {
     private Thread thread;
     private volatile boolean running;
 
-    HttpFeed(int port, Provider src) {
+    private final File cacheDir;
+
+    HttpFeed(int port, File cacheDir, Provider src) {
         this.port = port;
+        this.cacheDir = cacheDir;
         this.src = src;
     }
 
@@ -141,6 +146,30 @@ final class HttpFeed {
         } else if ("/json".equals(path)) {
             String body = pick(src.json(), query);
             send(s, 200, "application/json; charset=utf-8", body == null ? "{}" : body);
+        } else if ("/trips".equals(path)) {
+            TripStore ts = DashService.trips();
+            int page = intParam(query, "page", 1);
+            int size = intParam(query, "size", 20);
+            send(s, 200, "application/json; charset=utf-8",
+                    ts == null ? "{\"total\":0,\"rows\":[]}" : ts.trips(page, size));
+        } else if (path.startsWith("/trips/")) {
+            TripStore ts = DashService.trips();
+            long id = 0;
+            try {
+                id = Long.parseLong(path.substring(7).trim());
+            } catch (Throwable ignore) {
+                // 非法 id 走 0，查询返回空
+            }
+            int step = intParam(query, "step", 5);
+            send(s, 200, "application/json; charset=utf-8",
+                    ts == null ? "{}" : ts.detail(id, step));
+        } else if ("/stats".equals(path)) {
+            TripStore ts = DashService.trips();
+            int days = intParam(query, "days", 30);
+            send(s, 200, "application/json; charset=utf-8",
+                    ts == null ? "{\"rows\":[]}" : ts.stats(days));
+        } else if ("/db".equals(path)) {
+            sendDb(s);
         } else if ("/health".equals(path)) {
             try {
                 JSONObject o = new JSONObject();
@@ -175,6 +204,69 @@ final class HttpFeed {
             return out.toString();
         } catch (Throwable t) {
             return json;
+        }
+    }
+
+    private static int intParam(String query, String name, int def) {
+        String v = param(query, name);
+        if (v == null || v.isEmpty()) {
+            return def;
+        }
+        try {
+            return Integer.parseInt(v.trim());
+        } catch (Throwable t) {
+            return def;
+        }
+    }
+
+    /** 下载 sqlite：先 VACUUM 一份快照，避免读到写到一半的页。 */
+    private void sendDb(Socket s) {
+        TripStore ts = DashService.trips();
+        if (ts == null || !ts.isOpen()) {
+            try {
+                send(s, 503, "text/plain; charset=utf-8", "行程库未打开");
+            } catch (Throwable ignore) {
+                // 客户端已断开
+            }
+            return;
+        }
+        File snap = new File(cacheDir, "ovdash-snap.db");
+        if (!ts.snapshot(snap)) {
+            try {
+                send(s, 500, "text/plain; charset=utf-8", "快照失败");
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            return;
+        }
+        InputStream in = null;
+        try {
+            long len = snap.length();
+            String head = "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: application/octet-stream\r\n"
+                    + "Content-Length: " + len + "\r\n"
+                    + "Content-Disposition: attachment; filename=ovdash.db\r\n"
+                    + "Access-Control-Allow-Origin: *\r\n"
+                    + "Cache-Control: no-store\r\n"
+                    + "Connection: close\r\n\r\n";
+            OutputStream out = s.getOutputStream();
+            out.write(head.getBytes("UTF-8"));
+            in = new FileInputStream(snap);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+        } catch (Throwable t) {
+            Log.e(TAG, "db download fail: " + t);
+        } finally {
+            try {
+                if (in != null) in.close();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            snap.delete();
         }
     }
 
