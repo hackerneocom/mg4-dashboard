@@ -23,6 +23,15 @@ final class Config {
     boolean httpEnabled = false;
     int httpPort = 8787;
 
+    /** 行程记录：默认内部目录；选 usb 但没插盘时不降级、不记录。 */
+    boolean tripEnabled = true;
+    String tripStorage = "internal";
+    int tripRetainDays = 90;
+    int tripFlushSec = 30;
+    /** 档位原始值：Android VHAL 标准 P=4、D=8，实测不对再改这里。 */
+    int gearP = 4;
+    int gearD = 8;
+
     final List<Screen> screens = new ArrayList<>();
 
     static final class Screen {
@@ -83,6 +92,15 @@ final class Config {
             c.httpEnabled = h.optBoolean("enabled", c.httpEnabled);
             c.httpPort = h.optInt("port", c.httpPort);
         }
+        JSONObject tr = o.optJSONObject("trip");
+        if (tr != null) {
+            c.tripEnabled = tr.optBoolean("enabled", c.tripEnabled);
+            c.tripStorage = tr.optString("storage", c.tripStorage);
+            c.tripRetainDays = tr.optInt("retainDays", c.tripRetainDays);
+            c.tripFlushSec = tr.optInt("flushSec", c.tripFlushSec);
+            c.gearP = tr.optInt("gearP", c.gearP);
+            c.gearD = tr.optInt("gearD", c.gearD);
+        }
         JSONArray arr = o.optJSONArray("screens");
         if (arr != null) {
             for (int i = 0; i < arr.length(); i++) {
@@ -116,6 +134,14 @@ final class Config {
             h.put("enabled", httpEnabled);
             h.put("port", httpPort);
             o.put("http", h);
+            JSONObject tr = new JSONObject();
+            tr.put("enabled", tripEnabled);
+            tr.put("storage", tripStorage);
+            tr.put("retainDays", tripRetainDays);
+            tr.put("flushSec", tripFlushSec);
+            tr.put("gearP", gearP);
+            tr.put("gearD", gearD);
+            o.put("trip", tr);
             JSONArray arr = new JSONArray();
             for (Screen s : screens) {
                 JSONObject so = new JSONObject();

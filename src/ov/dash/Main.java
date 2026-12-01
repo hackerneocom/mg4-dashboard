@@ -137,6 +137,11 @@ public class Main extends Activity {
                 String ip = localIp();
                 Log.e(TAG, "localIp=" + ip);
                 o.put("ip", ip);
+                TripStore ts = DashService.trips();
+                o.put("tripOpen", ts != null && ts.isOpen());
+                o.put("tripDb", ts != null && ts.file() != null
+                        ? ts.file().getAbsolutePath() : "");
+                o.put("usb", Paths.usbRoot(Main.this) != null);
                 o.put("a11y", a11yOn());
                 o.put("ver", verName());
                 o.put("config", readConfigText());
@@ -195,6 +200,109 @@ public class Main extends Activity {
                     finish();
                 }
             });
+        }
+
+        /** 备份：整个数据目录 → Download/ov.dash；库用一致性快照，不拷正在写的文件。 */
+        @JavascriptInterface
+        public String backupAll() {
+            try {
+                File src = Paths.root(Main.this);
+                File dst = Paths.backupDir();
+                if (!dst.exists() && !dst.mkdirs()) {
+                    return "建目录失败: " + dst;
+                }
+                TripStore ts = DashService.trips();
+                File snap = null;
+                if (ts != null && ts.isOpen()) {
+                    snap = new File(getCacheDir(), "backup-snap.db");
+                    if (!ts.snapshot(snap)) {
+                        snap = null;
+                    }
+                }
+                int n = 0;
+                File[] fs = src.listFiles();
+                if (fs != null) {
+                    for (File f : fs) {
+                        if (f.getName().equals("ovdash.db")) {
+                            continue;                       /* 用快照代替 */
+                        }
+                        if (f.isDirectory()) {
+                            n += Paths.copyDir(f, new File(dst, f.getName()));
+                        } else {
+                            Paths.copyFile(f, new File(dst, f.getName()));
+                            n++;
+                        }
+                    }
+                }
+                if (snap != null) {
+                    Paths.copyFile(snap, new File(dst, "ovdash.db"));
+                    snap.delete();
+                    n++;
+                }
+                Log.e(TAG, "backup -> " + dst + " (" + n + " files)");
+                return "";
+            } catch (Throwable t) {
+                Log.e(TAG, "backup fail: " + t);
+                return String.valueOf(t);
+            }
+        }
+
+        /** 导入：Download/ov.dash → 数据目录；先关库，导完广播全量重载。 */
+        @JavascriptInterface
+        public String importAll() {
+            try {
+                File src = Paths.backupDir();
+                if (!src.exists()) {
+                    return "没有备份目录: " + src;
+                }
+                TripStore ts = DashService.trips();
+                if (ts != null) {
+                    ts.close();                             /* 必须先关，否则句柄还指着旧文件 */
+                }
+                int n = Paths.copyDir(src, Paths.root(Main.this));
+                /* 重启服务：keys.txt 只有 onCreate 会读，reload 不够 */
+                sendBroadcast(new Intent(DashService.ACTION_RESTART).setPackage(getPackageName()));
+                Log.e(TAG, "import <- " + src + " (" + n + " files)");
+                return "";
+            } catch (Throwable t) {
+                Log.e(TAG, "import fail: " + t);
+                return String.valueOf(t);
+            }
+        }
+
+        /** 行程列表分页。 */
+        @JavascriptInterface
+        public String trips(int page, int size) {
+            TripStore ts = DashService.trips();
+            return ts == null ? "{\"total\":0,\"rows\":[]}" : ts.trips(page, size);
+        }
+
+        /** 单段详情 + 曲线点。step 是降采样秒数。 */
+        @JavascriptInterface
+        public String tripDetail(long id, int step) {
+            TripStore ts = DashService.trips();
+            return ts == null ? "{}" : ts.detail(id, step);
+        }
+
+        /** 按日聚合。 */
+        @JavascriptInterface
+        public String tripStats(int days) {
+            TripStore ts = DashService.trips();
+            return ts == null ? "{\"rows\":[]}" : ts.stats(days);
+        }
+
+        /** 单日详情 + 全天曲线点。 */
+        @JavascriptInterface
+        public String tripDay(int day, int step) {
+            TripStore ts = DashService.trips();
+            return ts == null ? "{}" : ts.dayDetail(day, step);
+        }
+
+        /** 单日轨迹点（经纬度 ×1e7，已抽样）。 */
+        @JavascriptInterface
+        public String tripTrack(int day, int maxPts) {
+            TripStore ts = DashService.trips();
+            return ts == null ? "{\"points\":[]}" : ts.track(day, maxPts);
         }
 
         /**

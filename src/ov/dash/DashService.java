@@ -68,6 +68,8 @@ public class DashService extends Service {
     static final String ACTION_RELOAD = "ov.dash.reload";
     /** 轻量重载：只更新标量配置（refresh / topCheckMs / http），不重建 WebView。 */
     static final String ACTION_CONFIG = "ov.dash.config";
+    /** 整个服务重启：导入备份后用，让 keys.txt 也重新加载。 */
+    static final String ACTION_RESTART = "ov.dash.restart";
     static final String ACTION_PROBE = "ov.dash.probe";
     static final String ACTION_SCAN = "ov.dash.scan";
     static final String ACTION_TOP = "ov.dash.top";
@@ -100,6 +102,12 @@ public class DashService extends Service {
 
     /** 只读 HTTP 接口；null = 未开或启动失败。 */
     private HttpFeed http;
+    /** 行程库；null = 没开或打开失败（U 盘未插时不降级）。 */
+    private static TripStore tripStore;
+    /** 最近一次采集的原始对象，喂行程库用，避免每秒钟重新解析一遍 JSON。 */
+    private JSONObject lastObj;
+    /** 上一次看到的档位，变化时打日志，方便实测编码。 */
+    private int lastGear = -999;
     /** 最近一次采集结果，采集线程写、HTTP 线程读。 */
     private volatile String lastJson;
     private volatile long lastJsonAt;
@@ -123,6 +131,7 @@ public class DashService extends Service {
             if (json != null) {
                 lastJson = json;
                 lastJsonAt = System.currentTimeMillis();
+                feedTrip();
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -148,6 +157,8 @@ public class DashService extends Service {
                 reloadAll();
             } else if (ACTION_CONFIG.equals(a)) {
                 applyConfigLight();
+            } else if (ACTION_RESTART.equals(a)) {
+                restartSelf();
             } else if (ACTION_CHECK.equals(a)) {
                 handler.post(topChecker);
             } else if (ACTION_PROBE.equals(a)) {
@@ -241,6 +252,7 @@ public class DashService extends Service {
         startObserver();
         buildScreens();
         startHttp();
+        startTripStore();
         registerReceiver(rx, filter());
 
         bgThread = new HandlerThread("ovdash-collect");
@@ -276,6 +288,10 @@ public class DashService extends Service {
             http.stop();
             http = null;
         }
+        if (tripStore != null) {
+            tripStore.close();
+            tripStore = null;
+        }
         if (bgHandler != null) {
             bgHandler.removeCallbacksAndMessages(null);
         }
@@ -290,6 +306,7 @@ public class DashService extends Service {
         IntentFilter f = new IntentFilter(ACTION_STOP);
         f.addAction(ACTION_RELOAD);
         f.addAction(ACTION_CONFIG);
+        f.addAction(ACTION_RESTART);
         f.addAction(ACTION_PROBE);
         f.addAction(ACTION_SCAN);
         f.addAction(ACTION_TOP);
@@ -478,6 +495,7 @@ public class DashService extends Service {
         copyMissingAssets();
         buildScreens();
         startHttp();
+        startTripStore();
     }
 
     /**
@@ -495,8 +513,43 @@ public class DashService extends Service {
         if (httpChanged) {
             startHttp();
         }
+
+        boolean tripChanged = fresh.tripEnabled != cfg.tripEnabled
+                || !fresh.tripStorage.equals(cfg.tripStorage)
+                || fresh.tripFlushSec != cfg.tripFlushSec
+                || fresh.tripRetainDays != cfg.tripRetainDays;
+        cfg.tripEnabled = fresh.tripEnabled;
+        cfg.tripStorage = fresh.tripStorage;
+        cfg.tripRetainDays = fresh.tripRetainDays;
+        cfg.tripFlushSec = fresh.tripFlushSec;
+        cfg.gearP = fresh.gearP;
+        cfg.gearD = fresh.gearD;
+        if (tripChanged) {
+            startTripStore();
+        }
         Log.e(TAG, "light config: refresh=" + cfg.refresh
                 + " http=" + cfg.httpEnabled + ":" + cfg.httpPort);
+    }
+
+    /**
+     * 重启自己：导入备份后 keys.txt 变了，只有 onCreate 会重新读它。
+     * 用主线程 Handler 而不是自己的 handler —— onDestroy 会把本服务的回调全清掉。
+     */
+    private void restartSelf() {
+        Log.e(TAG, "restart requested");
+        final android.content.Context app = getApplicationContext();
+        final Intent i = new Intent(app, DashService.class);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    app.startForegroundService(i);
+                } catch (Throwable t) {
+                    Log.e(TAG, "restart fail: " + t);
+                }
+            }
+        }, 1200);
+        stopSelf();
     }
 
     /** 起停只读 HTTP 接口：配置变了就重开；端口被占只记日志，不影响其它功能。 */
@@ -509,7 +562,7 @@ public class DashService extends Service {
             Log.e(TAG, "http off");
             return;
         }
-        HttpFeed f = new HttpFeed(cfg.httpPort, new HttpFeed.Provider() {
+        HttpFeed f = new HttpFeed(cfg.httpPort, getCacheDir(), new HttpFeed.Provider() {
             @Override
             public String json() {
                 return lastJson;
@@ -526,6 +579,100 @@ public class DashService extends Service {
         }
     }
 
+    // ---------------- 行程库 ----------------
+
+    /** 给设置页的 bridge 用：拿当前行程库（可能为 null）。 */
+    static TripStore trips() {
+        return tripStore;
+    }
+
+    /**
+     * 起停行程库。默认内部目录；选 usb 时必须真挂载，否则不降级也不记录。
+     */
+    private void startTripStore() {
+        if (tripStore != null) {
+            tripStore.close();
+            tripStore = null;
+        }
+        if (!cfg.tripEnabled) {
+            Log.e(TAG, "trip store off");
+            return;
+        }
+        File f;
+        if ("usb".equals(cfg.tripStorage)) {
+            File vol = Paths.usbRoot(this);
+            if (vol == null) {
+                Log.e(TAG, "trip store: usb 未挂载，不记录");
+                return;
+            }
+            f = new File(new File(vol, "ovdash"), "ovdash.db");
+        } else {
+            f = new File(baseDir, "ovdash.db");
+        }
+        TripStore ts = new TripStore();
+        ts.setFlushSec(cfg.tripFlushSec);
+        if (ts.open(f)) {
+            ts.trim(cfg.tripRetainDays);
+            tripStore = ts;
+            backupTrips();
+        }
+    }
+
+    /** 服务启动时把 trip 表导一份 JSONL 到 Download/ov.dash——media 目录卸载就没了，这个不会。 */
+    private void backupTrips() {
+        if (tripStore == null) {
+            return;
+        }
+        File dir = Paths.backupDir();
+        if (!dir.exists() && !dir.mkdirs()) {
+            Log.e(TAG, "backup dir fail: " + dir);
+            return;
+        }
+        tripStore.backup(new File(dir, "trips.jsonl"));
+    }
+
+    /** 每秒喂一次行程库：判档位、记点。只在行程中记。 */
+    private void feedTrip() {
+        TripStore ts = tripStore;
+        JSONObject o = lastObj;
+        if (ts == null || o == null || !ts.isOpen()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        int gear = o.optInt("GEAR", -999);
+        if (gear != lastGear) {
+            Log.e(TAG, "gear " + lastGear + " -> " + gear);
+            lastGear = gear;
+        }
+        int odo = toInt(o.optDouble("ODO_DISP", 0) * 1000);      /* 米 */
+        int kwh = toInt(o.optDouble("BMS_SOC_KWH", 0) * 1000);   /* Wh */
+        int soc = toInt(o.optDouble("BMS_SOC_PERCENT", 0) * 10);
+
+        if (gear == cfg.gearD && !ts.tripOpen()) {
+            ts.startTrip(now, odo, kwh, soc);
+        } else if (gear == cfg.gearP && ts.tripOpen()) {
+            ts.endTrip(now, odo, kwh, soc);
+            return;
+        }
+        if (!ts.tripOpen()) {
+            return;                                   /* 不在行程中不记点 */
+        }
+        ts.addPoint(now,
+                toInt(o.optDouble("lat", 0) * 1e7),
+                toInt(o.optDouble("lon", 0) * 1e7),
+                toInt(o.optDouble("alt", -9999)),
+                toInt(o.optDouble("SPEED", 0) * 10),
+                toInt(o.optDouble("BMS_DISP_PACK_CURRENT_ORG", 0) * 10),
+                soc);
+    }
+
+    private static int toInt(double d) {
+        if (Double.isNaN(d) || Double.isInfinite(d)) {
+            return 0;
+        }
+        return (int) Math.round(d);
+    }
+
     // ---------------- 数据推送 ----------------
 
     /** 后台线程：采集全部信号，返回 JSON 字符串。 */
@@ -539,6 +686,7 @@ public class DashService extends Service {
             JSONObject o = signals.collect(lm);
             tick++;
             o.put("_tick", tick);
+            lastObj = o;
             // 当前是否在桌面，以及前台包名，作为数据源交给 HTML 自行处理
             try {
                 boolean desktop = isOnDesktop();
