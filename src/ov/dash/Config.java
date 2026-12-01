@@ -28,9 +28,12 @@ final class Config {
     String tripStorage = "internal";
     int tripRetainDays = 90;
     int tripFlushSec = 30;
-    /** 档位原始值：Android VHAL 标准 P=4、D=8，实测不对再改这里。 */
-    int gearP = 4;
-    int gearD = 8;
+    /** 档位原始值：这台车机的 GEAR 是顺序编码，P=2 / R=3 / N=4 / D=5（实测）。 */
+    int gearP = 2;
+    int gearD = 5;
+    /** 短于 minDur 秒且短于 minOdo 米的行程判为无效（挪车/试档），直接丢弃。 */
+    int tripMinDur = 30;
+    int tripMinOdo = 100;
 
     final List<Screen> screens = new ArrayList<>();
 
@@ -100,6 +103,8 @@ final class Config {
             c.tripFlushSec = tr.optInt("flushSec", c.tripFlushSec);
             c.gearP = tr.optInt("gearP", c.gearP);
             c.gearD = tr.optInt("gearD", c.gearD);
+            c.tripMinDur = tr.optInt("minDur", c.tripMinDur);
+            c.tripMinOdo = tr.optInt("minOdo", c.tripMinOdo);
         }
         JSONArray arr = o.optJSONArray("screens");
         if (arr != null) {
@@ -141,6 +146,8 @@ final class Config {
             tr.put("flushSec", tripFlushSec);
             tr.put("gearP", gearP);
             tr.put("gearD", gearD);
+            tr.put("minDur", tripMinDur);
+            tr.put("minOdo", tripMinOdo);
             o.put("trip", tr);
             JSONArray arr = new JSONArray();
             for (Screen s : screens) {

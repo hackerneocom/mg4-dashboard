@@ -967,12 +967,14 @@ function showDetail(id) {
 
   var s = document.getElementById('det-sum');
   s.innerHTML = '';
+  var av = avgKmh(t.odo, t.dur);
   s.appendChild(statBox('行车时长', Math.round(t.dur / 60), '分钟'));
   s.appendChild(statBox('小计里程', kmOf(t.odo), 'km'));
   s.appendChild(statBox('用电量', kwhOf(t.wh), 'kWh'));
+  s.appendChild(statBox('回收电量', kwhOf(t.regen || 0), 'kWh'));
   s.appendChild(statBox('平均能耗', kwh100(t.odo, t.wh), 'kWh/100km'));
-  var av = avgKmh(t.odo, t.dur);
   s.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
+  s.appendChild(statBox('累计爬升', t.gain, 'm'));
   s.appendChild(statBox('SOC', (t.soc_a / 10).toFixed(0) + '→' + (t.soc_b / 10).toFixed(0), '%'));
 
   drawCharts(d.points || []);
@@ -993,12 +995,14 @@ function showDayDetail(day) {
 
   var sum = document.getElementById('det-sum');
   sum.innerHTML = '';
+  var av = avgKmh(d.odo, d.dur);
   sum.appendChild(statBox('行车时长', Math.round(d.dur / 60), '分钟'));
   sum.appendChild(statBox('小计里程', kmOf(d.odo), 'km'));
   sum.appendChild(statBox('用电量', kwhOf(d.wh), 'kWh'));
+  sum.appendChild(statBox('回收电量', kwhOf(d.regen || 0), 'kWh'));
   sum.appendChild(statBox('平均能耗', kwh100(d.odo, d.wh), 'kWh/100km'));
-  var av = avgKmh(d.odo, d.dur);
   sum.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
+  sum.appendChild(statBox('累计爬升', d.gain, 'm'));
   sum.appendChild(statBox('行程段数', d.n, '段'));
 
   drawCharts(d.points || []);

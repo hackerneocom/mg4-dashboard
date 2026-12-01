@@ -252,7 +252,8 @@ dev/push-page.sh assets/ui-main.html
 - **备份**：服务启动时把 `trip` 导成 `Download/ov.dash/trips.jsonl`；
   设置页「配置 → 行程记录」里的两个按钮可以把整个数据目录同步到 `Download/ov.dash/`，或反向导入（导入后服务自动重启，`keys.txt` 也会重新加载）
 
-档位编码默认按 AOSP VHAL 的 `VehicleGear`：P=4、D=8。实测不对就改 `trip.gearP` / `trip.gearD`。
+档位编码按这台车机实测的顺序编码：`GEAR` 的 **P=2 / R=3 / N=4 / D=5**（`ORG_GEAR` 恒为 GEAR-1）。
+换车或换固件后对不上，改 `trip.gearP` / `trip.gearD` 即可。
 
 ## 广播
 

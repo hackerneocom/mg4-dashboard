@@ -38,7 +38,7 @@ var samples = [];
 var lastSpeed = 0, lastTs = null;
 var speed = 0, targetSpeed = 0;
 var soc = 78, range = 0, accel = 0, trip = 0;
-var current = 0, voltage = 0, alt = 0;
+var current = 0, voltage = 0, alt = 0, gear = 0;
 var mapScale = 0;             /* 轨迹图比例尺（像素/米） */
 var mapCx = 0, mapCy = 0;     /* 轨迹图中心（米，相对轨迹第一个点） */
 var dotX = null, dotY = null; /* 当前位置的屏幕坐标 */
@@ -109,6 +109,18 @@ function drawSeries(s, x, y, w, h) {
   ctx.font = '700 28px -apple-system, "Noto Sans CJK SC", sans-serif';
   ctx.fillStyle = 'rgba(' + s.c + ',.95)';
   ctx.fillText(cv.toFixed(s.dec) + ' ' + s.unit, x + w - 20, y + 42);
+
+  /* 车速卡片右下角显示档位。GEAR 是顺序编码：P=2 R=3 N=4 D=5（这台车机实测） */
+  if (s.key === 'speed') {
+    var g = '--';
+    if (gear === 2) g = 'P';
+    else if (gear === 3) g = 'R';
+    else if (gear === 4) g = 'N';
+    else if (gear === 5) g = 'D';
+    else if (gear) g = String(gear);
+    ctx.font = '500 18px -apple-system, "Noto Sans CJK SC", sans-serif';
+    drawSegs([['档位 ', 0], [g, 1]], x + w - 20, y + h - 14, 'right');
+  }
 
   /* 电流卡片右下角显示电压 */
   if (s.key === 'current') {
@@ -394,6 +406,7 @@ window.onData = function (d) {
 
   if (d.BMS_DISP_PACK_CURRENT_ORG != null) current = d.BMS_DISP_PACK_CURRENT_ORG;
   if (d.BMS_DISP_PACK_VOL_ORG != null) voltage = d.BMS_DISP_PACK_VOL_ORG;
+  if (d.GEAR != null) gear = Number(d.GEAR);
   if (d.alt != null) alt = d.alt;
   if (d.IPK_TRIPMETER_TRIP1 != null) trip1 = d.IPK_TRIPMETER_TRIP1;
   if (d.IACINCARTEM != null) inTemp = d.IACINCARTEM;

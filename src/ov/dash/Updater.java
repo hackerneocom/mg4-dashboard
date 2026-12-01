@@ -16,12 +16,12 @@ import java.net.URL;
  * 自升级。
  *
  * 车机 ROM 不允许普通 app 走 PackageInstaller（会话能建、commit 也返回成功，
- * 但系统完全不处理）。德赛自带的 com.desay.xadb 在 8080 上开了个口子，
- * 它执行的是 pm install --user 0 -i com.zone.hmi.appstore -r，
- * installer 能保住 —— launcher 只认 installer=appstore 的包，否则图标不显示。
+ * 但系统完全不处理）。而 adbd 的 shell 用户带 INSTALL_PACKAGES 权限，所以借它：
+ * 内置一个最小 adb 客户端（AdbShell）连 127.0.0.1:5555，用 shell 身份执行
+ * pm install --user 0 -i com.zone.hmi.appstore -r。
+ * -i 必须带 —— launcher 只认 installer=appstore 的包，否则图标不显示。
  *
- * 所以流程是：下载固定地址的 APK → 读它自己的 versionCode → 比当前新就
- * multipart POST 到 127.0.0.1:8080/install。
+ * 流程：下载固定地址的 APK → 读它自己的 versionCode 比对 → adb 安装 → 重启后对账。
  */
 final class Updater {
 
@@ -30,9 +30,6 @@ final class Updater {
     /** 发版只换附件、不改 tag，固定地址永远是最新包。 */
     static final String URL_APK =
             "https://git.foresh.com/kicer/mg4-dashboard/releases/download/v1.0.0/ovdash.apk";
-
-    /** 德赛 xadb 的安装接口（车机本机）。 */
-    private static final String URL_INSTALL = "http://127.0.0.1:8080/install";
 
     interface Cb {
         void on(String text, boolean bad);
@@ -47,6 +44,15 @@ final class Updater {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                /* 前置条件：没 WiFi 下载不了；adbd 没起也装不了。任一不满足就直接报错。 */
+                if (!wifiOn(ctx)) {
+                    say(cb, "未连接 WiFi，无法检查更新", true);
+                    return;
+                }
+                if (!AdbShell.reachable()) {
+                    say(cb, "adbd 未就绪（127.0.0.1:5555 连不上）", true);
+                    return;
+                }
                 File out = new File(ctx.getCacheDir(), "update.apk");
                 String err = download(URL_APK, out);
                 if (err != null) {
@@ -74,16 +80,29 @@ final class Updater {
                     return;
                 }
                 say(cb, "发现 v" + apk.versionName + "，正在安装…", false);
-                String res = postApk(out);
-                if (res == null) {
-                    say(cb, "安装接口无响应", true);
-                } else if (res.contains("Success")) {
-                    say(cb, "已安装 v" + apk.versionName, false);
-                } else {
-                    say(cb, "安装失败：" + res.replace('\n', ' '), true);
-                }
+                installFile(ctx, out, apk.versionName);
             }
         }, "ovdash-update").start();
+    }
+
+    /** 当前是否有 WiFi 连接（车机唯一的上网通道）。 */
+    private static boolean wifiOn(Context ctx) {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                return true;                 /* 拿不到就别拦着 */
+            }
+            android.net.Network n = cm.getActiveNetwork();
+            if (n == null) {
+                return false;
+            }
+            android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            return c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (Throwable t) {
+            Log.e(TAG, "wifiOn fail: " + t);
+            return true;
+        }
     }
 
     private static void say(Cb cb, String text, boolean bad) {
@@ -127,64 +146,87 @@ final class Updater {
         }
     }
 
-    /** multipart/form-data，字段名必须是 file（跟 xadb 页面里的一致）。 */
-    private static String postApk(File apk) {
-        String boundary = "----ovdash" + System.currentTimeMillis();
-        HttpURLConnection c = null;
+    /** 装之前写下目标版本，下次启动对账用。 */
+    private static final String PENDING = "/sdcard/Download/ovdash-pending.txt";
+
+    /**
+     * 走内置 adb：APK 先落到 /sdcard/Download，再让 shell 身份执行 pm install。
+     * -i com.zone.hmi.appstore 必须带，否则 installer 变 null，launcher 不认图标。
+     *
+     * pm install -r 会立刻杀掉本进程，所以拿不到命令输出；改为安装前写一个
+     * 「预期版本」文件，重启后对比实际版本就知道成没成。
+     */
+    static void installFile(Context ctx, File apk, String expectVer) {
         try {
-            c = (HttpURLConnection) new URL(URL_INSTALL).openConnection();
-            c.setDoOutput(true);
-            c.setRequestMethod("POST");
-            c.setConnectTimeout(5000);
-            c.setReadTimeout(180000);
-            c.setRequestProperty("Content-Type",
-                    "multipart/form-data; boundary=" + boundary);
-            OutputStream os = c.getOutputStream();
-            try {
-                os.write(("--" + boundary + "\r\n").getBytes("UTF-8"));
-                os.write(("Content-Disposition: form-data; name=\"file\";"
-                        + " filename=\"ovdash.apk\"\r\n").getBytes("UTF-8"));
-                os.write("Content-Type: application/vnd.android.package-archive\r\n\r\n"
-                        .getBytes("UTF-8"));
-                FileInputStream in = new FileInputStream(apk);
-                try {
-                    byte[] b = new byte[8192];
-                    int n;
-                    while ((n = in.read(b)) > 0) {
-                        os.write(b, 0, n);
-                    }
-                } finally {
-                    closeQuietly(in);
-                }
-                os.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
-            } finally {
-                closeQuietly(os);
-            }
-            int code = c.getResponseCode();
-            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            if (in == null) {
-                return "HTTP " + code;
-            }
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-            try {
-                byte[] b = new byte[4096];
-                int n;
-                while ((n = in.read(b)) > 0) {
-                    bo.write(b, 0, n);
-                }
-            } finally {
-                closeQuietly(in);
-            }
-            String text = new String(bo.toByteArray(), "UTF-8").trim();
-            Log.e(TAG, "update: install resp " + code + " -> " + text);
-            return text.isEmpty() ? ("HTTP " + code) : text;
+            File dst = new File("/sdcard/Download/ovdash-update.apk");
+            Paths.copyFile(apk, dst);
+            writeText(new File(PENDING), expectVer);
+            String cmd = "pm install --user 0 -i com.zone.hmi.appstore -r "
+                    + dst.getAbsolutePath();
+            Log.e(TAG, "update: " + cmd);
+            AdbShell.exec(ctx, cmd, 60000);
+            Log.e(TAG, "update: install 命令返回（正常情况走不到这）");
         } catch (Throwable t) {
-            Log.e(TAG, "update post fail: " + t);
-            return null;
-        } finally {
-            if (c != null) {
-                c.disconnect();
+            /* 安装把本进程杀掉，socket 断开是预期行为 */
+            Log.e(TAG, "update: install 结束: " + t);
+        }
+    }
+
+    /** 重启后对账：预期版本 == 当前版本 → 装成功，否则失败。 */
+    static void checkPending(Context ctx) {
+        File f = new File(PENDING);
+        if (!f.exists()) {
+            return;
+        }
+        String want = "";
+        try {
+            byte[] b = new byte[(int) f.length()];
+            FileInputStream fis = new FileInputStream(f);
+            try {
+                int off = 0;
+                while (off < b.length) {
+                    int n = fis.read(b, off, b.length - off);
+                    if (n <= 0) {
+                        break;
+                    }
+                    off += n;
+                }
+            } finally {
+                fis.close();
             }
+            want = new String(b, "UTF-8").trim();
+        } catch (Throwable t) {
+            Log.e(TAG, "pending read fail: " + t);
+        }
+        f.delete();
+
+        String now = "";
+        try {
+            now = ctx.getPackageManager()
+                    .getPackageInfo(ctx.getPackageName(), 0).versionName;
+        } catch (Throwable ignore) {
+            // 取不到就算了
+        }
+        if (want.isEmpty()) {
+            return;
+        }
+        if (want.equals(now)) {
+            Log.e(TAG, "升级成功：" + want);
+        } else {
+            Log.e(TAG, "升级失败：期望 " + want + "，实际 " + now);
+        }
+    }
+
+    private static void writeText(File f, String text) {
+        try {
+            FileOutputStream fos = new FileOutputStream(f);
+            try {
+                fos.write(text.getBytes("UTF-8"));
+            } finally {
+                fos.close();
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "write " + f + " fail: " + t);
         }
     }
 

@@ -82,7 +82,14 @@ final class TripStore {
                     + "soc_a INTEGER DEFAULT 0, soc_b INTEGER DEFAULT 0,"
                     + "max_kmh INTEGER DEFAULT 0,"
                     + "alt_gain INTEGER DEFAULT 0,"
+                    + "regen_wh INTEGER DEFAULT 0,"
                     + "pts INTEGER DEFAULT 0)");
+            try {
+                /* 老库（schema 1）没有这一列，补上；新库会抛「已存在」，忽略 */
+                db.execSQL("ALTER TABLE trip ADD COLUMN regen_wh INTEGER DEFAULT 0");
+            } catch (Throwable ignore) {
+                // 列已存在
+            }
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_trip_day ON trip(day)");
             db.execSQL("CREATE TABLE IF NOT EXISTS point ("
                     + "ts INTEGER PRIMARY KEY,"
@@ -214,16 +221,34 @@ final class TripStore {
         Log.e(TAG, "trip start id=" + openId + " odo=" + odo + " kwh=" + kwh);
     }
 
-    synchronized void endTrip(long ts, int odo, int kwh, int soc) {
+    synchronized void endTrip(long ts, int odo, int kwh, int soc, int regen, int minDur, int minOdo) {
         if (db == null || openId == 0) {
             return;
         }
         long id = openId;
         int dur = (int) Math.max(0, (ts - openTs) / 1000);
+        int delta = odo - odoStart;
+        if (delta < 0) {
+            delta = odo;                     /* 小计里程中途被清零 */
+        }
+        /* 又短又没跑：挪车、试档，直接丢掉，点和记录一起删 */
+        if (dur < minDur && delta < minOdo) {
+            flushLocked();
+            try {
+                db.execSQL("DELETE FROM point WHERE ts>=? AND ts<=?",
+                        new Object[]{openTs, ts});
+                db.execSQL("DELETE FROM trip WHERE id=?", new Object[]{id});
+                Log.e(TAG, "trip dropped id=" + id + " dur=" + dur + "s odo=" + delta + "m");
+            } catch (Throwable t) {
+                Log.e(TAG, "trip drop fail: " + t);
+            }
+            openId = 0;
+            return;
+        }
         try {
             db.execSQL("UPDATE trip SET end_ts=?, dur_s=?, odo_b=?, kwh_b=?, soc_b=?,"
-                            + " max_kmh=?, alt_gain=?, pts=? WHERE id=?",
-                    new Object[]{ts, dur, odo, kwh, soc, maxSpd, altGain, pts, id});
+                            + " max_kmh=?, alt_gain=?, regen_wh=?, pts=? WHERE id=?",
+                    new Object[]{ts, dur, odo, kwh, soc, maxSpd, altGain, regen, pts, id});
         } catch (Throwable t) {
             Log.e(TAG, "trip end fail: " + t);
         }
@@ -302,7 +327,7 @@ final class TripStore {
 
             JSONArray rows = new JSONArray();
             c = db.rawQuery("SELECT id,start_ts,end_ts,dur_s,odo_a,odo_b,kwh_a,kwh_b,"
-                            + "max_kmh,alt_gain,soc_a,soc_b,pts FROM trip WHERE end_ts>0"
+                            + "max_kmh,alt_gain,soc_a,soc_b,pts,regen_wh FROM trip WHERE end_ts>0"
                             + " ORDER BY start_ts DESC LIMIT ? OFFSET ?",
                     new String[]{String.valueOf(size), String.valueOf((page - 1) * size)});
             while (c.moveToNext()) {
@@ -327,7 +352,7 @@ final class TripStore {
         }
         try {
             Cursor c = db.rawQuery("SELECT id,start_ts,end_ts,dur_s,odo_a,odo_b,kwh_a,kwh_b,"
-                            + "max_kmh,alt_gain,soc_a,soc_b,pts FROM trip WHERE id=?",
+                            + "max_kmh,alt_gain,soc_a,soc_b,pts,regen_wh FROM trip WHERE id=?",
                     new String[]{String.valueOf(id)});
             if (!c.moveToFirst()) {
                 c.close();
@@ -424,7 +449,7 @@ final class TripStore {
             long t0 = rg[0], t1 = rg[1];
 
             Cursor cur = db.rawQuery("SELECT COUNT(*),SUM(odo_b-odo_a),SUM(dur_s),"
-                            + "SUM(kwh_a-kwh_b),MAX(max_kmh),SUM(alt_gain) FROM trip"
+                            + "SUM(kwh_a-kwh_b),MAX(max_kmh),SUM(alt_gain),SUM(regen_wh) FROM trip"
                             + " WHERE day=? AND end_ts>0",
                     new String[]{String.valueOf(day)});
             if (cur.moveToFirst()) {
@@ -435,6 +460,7 @@ final class TripStore {
                 o.put("wh", cur.getLong(3));
                 o.put("max", cur.getInt(4));
                 o.put("gain", cur.getInt(5));
+                o.put("regen", cur.getLong(6));
             }
             cur.close();
 
@@ -498,7 +524,13 @@ final class TripStore {
         r.put("end", c.getLong(2));
         r.put("dur", c.getLong(3));
         long odo = c.getLong(5) - c.getLong(4);
+        if (odo < 0) {
+            odo = c.getLong(5);          /* 小计里程中途被清零：用清零后的值 */
+        }
         long wh = c.getLong(7) - c.getLong(6);
+        if (wh < 0) {
+            wh = c.getLong(7);           /* 中途充过电：用充电后的累计 */
+        }
         r.put("odo", odo);              /* 米 */
         r.put("wh", wh);                /* 瓦时 */
         r.put("max", c.getInt(8));      /* km/h ×10 */
@@ -506,6 +538,7 @@ final class TripStore {
         r.put("soc_a", c.getInt(10));
         r.put("soc_b", c.getInt(11));
         r.put("pts", c.getInt(12));
+        r.put("regen", c.getLong(13));
         return r;
     }
 
@@ -540,7 +573,7 @@ final class TripStore {
             OutputStreamWriter w = new OutputStreamWriter(fos, "UTF-8");
             w.write("{\"schema\":" + SCHEMA + ",\"at\":" + System.currentTimeMillis() + "}\n");
             Cursor c = db.rawQuery("SELECT id,day,start_ts,end_ts,dur_s,odo_a,odo_b,"
-                    + "kwh_a,kwh_b,soc_a,soc_b,max_kmh,alt_gain,pts FROM trip ORDER BY id", null);
+                    + "kwh_a,kwh_b,soc_a,soc_b,max_kmh,alt_gain,pts,regen_wh FROM trip ORDER BY id", null);
             while (c.moveToNext()) {
                 JSONObject r = new JSONObject();
                 r.put("id", c.getLong(0));
@@ -557,6 +590,7 @@ final class TripStore {
                 r.put("max", c.getInt(11));
                 r.put("gain", c.getInt(12));
                 r.put("pts", c.getInt(13));
+                r.put("regen", c.getLong(14));
                 w.write(r.toString());
                 w.write("\n");
             }

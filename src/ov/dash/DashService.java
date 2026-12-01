@@ -72,6 +72,10 @@ public class DashService extends Service {
     static final String ACTION_RESTART = "ov.dash.restart";
     /** 手动触发自升级检查（调试用，adb 广播即可）。 */
     static final String ACTION_UPDATE = "ov.dash.update";
+    /** 验证内置 adb 客户端能不能连上本机 adbd。 */
+    static final String ACTION_ADBTEST = "ov.dash.adbtest";
+    /** 用内置 adb 装一次 /sdcard/Download/ovdash.apk（调试用）。 */
+    static final String ACTION_ADBINSTALL = "ov.dash.adbinstall";
     static final String ACTION_PROBE = "ov.dash.probe";
     static final String ACTION_SCAN = "ov.dash.scan";
     static final String ACTION_TOP = "ov.dash.top";
@@ -163,6 +167,26 @@ public class DashService extends Service {
                 restartSelf();
             } else if (ACTION_UPDATE.equals(a)) {
                 Updater.check(DashService.this, null);
+            } else if (ACTION_ADBINSTALL.equals(a)) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Updater.installFile(DashService.this,
+                                new File("/sdcard/Download/ovdash.apk"), "1.0.28");
+                    }
+                }, "ovdash-adbinstall").start();
+            } else if (ACTION_ADBTEST.equals(a)) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            String r = AdbShell.exec(DashService.this, "id", 10000);
+                            Log.e(TAG, "adbtest ok: " + r.trim());
+                        } catch (Throwable t) {
+                            Log.e(TAG, "adbtest fail: " + t);
+                        }
+                    }
+                }, "ovdash-adbtest").start();
             } else if (ACTION_CHECK.equals(a)) {
                 handler.post(topChecker);
             } else if (ACTION_PROBE.equals(a)) {
@@ -229,6 +253,13 @@ public class DashService extends Service {
         Log.e(TAG, "config loaded: refresh=" + cfg.refresh + " screens=" + cfg.screens.size());
 
         copyMissingAssets();
+        /* pm install 会先杀掉本进程再继续装，所以结果日志要等它写完再读 */
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                Updater.checkPending(DashService.this);
+            }
+        }, 20000);
         boolean ok = signals.bind(getPackageName());
         Log.e(TAG, "signals bind=" + ok);
         signals.loadExtra(baseDir);
@@ -312,6 +343,8 @@ public class DashService extends Service {
         f.addAction(ACTION_CONFIG);
         f.addAction(ACTION_RESTART);
         f.addAction(ACTION_UPDATE);
+        f.addAction(ACTION_ADBTEST);
+        f.addAction(ACTION_ADBINSTALL);
         f.addAction(ACTION_PROBE);
         f.addAction(ACTION_SCAN);
         f.addAction(ACTION_TOP);
@@ -529,6 +562,8 @@ public class DashService extends Service {
         cfg.tripFlushSec = fresh.tripFlushSec;
         cfg.gearP = fresh.gearP;
         cfg.gearD = fresh.gearD;
+        cfg.tripMinDur = fresh.tripMinDur;
+        cfg.tripMinOdo = fresh.tripMinOdo;
         if (tripChanged) {
             startTripStore();
         }
@@ -649,14 +684,21 @@ public class DashService extends Service {
             Log.e(TAG, "gear " + lastGear + " -> " + gear);
             lastGear = gear;
         }
-        int odo = toInt(o.optDouble("ODO_DISP", 0) * 1000);      /* 米 */
-        int kwh = toInt(o.optDouble("BMS_SOC_KWH", 0) * 1000);   /* Wh */
+
+        /* 里程优先用小计里程 TRIP1（0.1km 分辨率），没有就退回 ODO（1km） */
+        double trip1 = o.optDouble("IPK_TRIPMETER_TRIP1", Double.NaN);
+        int odo = Double.isNaN(trip1) || trip1 <= 0
+                ? toInt(o.optDouble("ODO_DISP", 0) * 1000)
+                : toInt(trip1 * 1000);                            /* 米 */
+        /* 电耗用「自上次充电以来」的累计值，差值即本段用电 */
+        int kwh = toInt(o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0) * 1000);  /* Wh */
+        int regen = toInt(o.optDouble("BMS_REGEN_AFT_CHRG", 0) * 1000);       /* Wh */
         int soc = toInt(o.optDouble("BMS_SOC_PERCENT", 0) * 10);
 
         if (gear == cfg.gearD && !ts.tripOpen()) {
             ts.startTrip(now, odo, kwh, soc);
         } else if (gear == cfg.gearP && ts.tripOpen()) {
-            ts.endTrip(now, odo, kwh, soc);
+            ts.endTrip(now, odo, kwh, soc, regen, cfg.tripMinDur, cfg.tripMinOdo);
             return;
         }
         if (!ts.tripOpen()) {
