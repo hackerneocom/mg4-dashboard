@@ -89,6 +89,16 @@
   .btn[disabled]{background:#2b3d47;color:#6a8593;cursor:default}
   .btn.ghost{background:#1b2833;color:#9fb6c4;border:1px solid #2e4150}
   .btn.ghost:active{background:#243441}
+
+  /* 检查更新：右侧一枚带图标的胶囊按钮 */
+  .ver-v{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center}
+  .upd{display:-webkit-inline-flex;display:inline-flex;-webkit-align-items:center;align-items:center;
+    margin-left:20px;padding:10px 20px;border-radius:10px;font-size:16px;font-family:inherit;
+    border:1px solid rgba(0,184,212,.45);background:rgba(0,184,212,.09);
+    color:#7fd6e8;cursor:pointer}
+  .upd svg{width:16px;height:16px;margin-right:9px;fill:none;stroke:currentColor;
+    stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .upd:active{background:rgba(0,184,212,.2)}
   /* 行程记录卡片：左边设置项，右边数据备份 */
   .split{display:-webkit-flex;display:flex;-webkit-align-items:flex-start;align-items:flex-start}
   .split-l{-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;padding-right:44px}
@@ -372,8 +382,11 @@
         <div class="box-h"><div class="box-t">关于<span class="tag">MGx 车机仪表盘</span></div></div>
         <div class="row">
           <div class="k">版本</div>
-          <div class="v"><span id="ab-ver">—</span>
-            <button class="link" id="btn-update">检查更新</button></div>
+          <div class="v ver-v"><span id="ab-ver">—</span>
+            <button class="upd" id="btn-update">
+              <svg viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3.5V9H15"/></svg>
+              检查更新
+            </button></div>
         </div>
         <div class="row"><div class="k">源码</div><div class="v"><span class="url">https://github.com/kicer/mg4-dashboard</span></div></div>
         <div class="row"><div class="k">数据目录</div><div class="v"><span class="url" id="ab-root">—</span></div></div>

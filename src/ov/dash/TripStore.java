@@ -64,8 +64,12 @@ final class TripStore {
                 Log.e(TAG, "trip db: mkdir fail " + dir);
             }
             db = SQLiteDatabase.openOrCreateDatabase(f, null);
-            /* FAT32 上 WAL 不可靠；批量提交已经够快，用 DELETE 模式最稳 */
-            db.execSQL("PRAGMA journal_mode=DELETE");
+            /* FAT32 上 WAL 不可靠；批量提交已经够快，用 DELETE 模式最稳。
+               journal_mode 会返回一行结果，只能走 rawQuery，execSQL 会抛异常 */
+            Cursor jm = db.rawQuery("PRAGMA journal_mode=DELETE", null);
+            if (jm != null) {
+                jm.close();
+            }
             db.execSQL("PRAGMA synchronous=NORMAL");
             db.execSQL("CREATE TABLE IF NOT EXISTS trip ("
                     + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
