@@ -718,12 +718,17 @@ public class DashService extends Service {
         /* 电耗用「自上次充电以来」的累计值，差值即本段用电 */
         int kwh = toInt(o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0) * 1000);  /* Wh */
         int regen = toInt(o.optDouble("BMS_REGEN_AFT_CHRG", 0) * 1000);       /* Wh */
+        /* 平均电耗（车机自己算的，1 位小数）：2.7km 的行程用上面那个整数 kWh 信号
+         * 从头到尾都是 4，差值恒 0，只能靠 AEC×里程 反推本段用电。 */
+        int aec = toInt(o.optDouble("IPK_AVERAGE_PC_AEC1", 0) * 100);         /* 0.01 kWh/100km */
         int soc = toInt(o.optDouble("BMS_SOC_PERCENT", 0) * 10);
+        /* 全量信号快照，只在行程开始/结束各存一次，不参与计算 */
+        String sig = sigJson(o);
 
         if (gear == cfg.gearD && !ts.tripOpen()) {
-            ts.startTrip(now, odo, kwh, soc);
+            ts.startTrip(now, odo, kwh, soc, aec, sig);
         } else if (gear == cfg.gearP && ts.tripOpen()) {
-            ts.endTrip(now, odo, kwh, soc, regen, cfg.tripMinDur, cfg.tripMinOdo);
+            ts.endTrip(now, odo, kwh, soc, regen, aec, sig, cfg.tripMinDur, cfg.tripMinOdo);
             return;
         }
         if (!ts.tripOpen()) {
@@ -735,7 +740,47 @@ public class DashService extends Service {
                 toInt(o.optDouble("alt", -9999)),
                 toInt(o.optDouble("SPEED", 0) * 10),
                 toInt(o.optDouble("BMS_DISP_PACK_CURRENT_ORG", 0) * 10),
-                soc);
+                soc,
+                toInt(o.optDouble("BMS_DISP_PACK_VOL_ORG", 0) * 10),        /* 0.1V */
+                aec,
+                toInt(o.optDouble("BMS_TOTAL_CONSMP_AFT_START", 0) * 100),  /* 0.01kWh */
+                toInt(o.optDouble("BMS_REGEN_AFT_START", 0) * 100),
+                toInt(o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0) * 100));
+    }
+
+    /**
+     * 行程开始/结束时的全量信号快照，只记录不参与计算。
+     * 目的：事后比对到底哪个信号能算准电耗 —— AEC×里程 / SOC×容量 / 累计电耗差值。
+     */
+    private static String sigJson(JSONObject o) {
+        JSONObject j = new JSONObject();
+        sig(j, "aec1", o, "IPK_AVERAGE_PC_AEC1", 100);
+        sig(j, "aec2", o, "IPK_AVERAGE_PC_AEC2", 100);
+        sig(j, "t1", o, "IPK_TRIPMETER_TRIP1", 1000);
+        sig(j, "t2", o, "IPK_TRIPMETER_TRIP2", 1000);
+        sig(j, "odo", o, "ODO_DISP", 1000);
+        sig(j, "soc", o, "BMS_SOC_PERCENT", 10);
+        sig(j, "socK", o, "BMS_SOC_KWH", 100);
+        sig(j, "kwhC", o, "BMS_TOTAL_CONSMP_AFT_CHRG", 100);
+        sig(j, "kwhS", o, "BMS_TOTAL_CONSMP_AFT_START", 100);
+        sig(j, "regC", o, "BMS_REGEN_AFT_CHRG", 100);
+        sig(j, "regS", o, "BMS_REGEN_AFT_START", 100);
+        sig(j, "accC", o, "BMS_ACC_CONSMP_AFT_CHRG", 100);
+        sig(j, "accS", o, "BMS_ACC_CONSMP_AFT_START", 100);
+        sig(j, "hvacC", o, "BMS_HVAC_CONSMP_AFT_CHRG", 100);
+        sig(j, "hvacS", o, "BMS_HVAC_CONSMP_AFT_START", 100);
+        sig(j, "volt", o, "BMS_DISP_PACK_VOL_ORG", 10);
+        sig(j, "cur", o, "BMS_DISP_PACK_CURRENT_ORG", 10);
+        sig(j, "range", o, "RANGE", 1);
+        return j.toString();
+    }
+
+    private static void sig(JSONObject j, String k, JSONObject o, String src, int scale) {
+        try {
+            j.put(k, toInt(o.optDouble(src, 0) * scale));
+        } catch (Throwable ignore) {
+            // JSON 写入失败不影响采集
+        }
     }
 
     private static int toInt(double d) {

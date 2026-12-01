@@ -985,7 +985,8 @@ function drawTodayTrack() {
 
   var pts = [];
   try {
-    var d = JSON.parse(dash.track(todayKey(), 400));
+    /* 方法名必须和 Main.java 的 @JavascriptInterface 一致：tripTrack，不是 track */
+    var d = JSON.parse(dash.tripTrack(todayKey(), 400));
     pts = (d && d.points) || [];
   } catch (e) {
     pts = [];

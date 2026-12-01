@@ -342,7 +342,7 @@ DASH_MOCK = """
     tripStats: function (days_) {
       return JSON.stringify({ rows: days().slice(0, days_) });
     },
-    track: function (day, maxPts) {
+    tripTrack: function (day, maxPts) {
       var pts = [];
       for (var i = 0; i < 200; i++) {
         var t = i / 200 * Math.PI * 2;

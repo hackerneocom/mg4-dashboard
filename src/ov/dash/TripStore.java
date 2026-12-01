@@ -25,20 +25,20 @@ import java.util.List;
 final class TripStore {
 
     private static final String TAG = "OVDASH";
-    private static final int SCHEMA = 1;
+    private static final int SCHEMA = 4;
 
     private SQLiteDatabase db;
     private File file;
     private int flushSec = 30;
 
-    /** 待提交的点，每项：ts, lat, lon, alt, spd, cur, soc */
+    /** 待提交的点，每项：ts, lat, lon, alt, spd, cur, soc, volt, aec, kwhs, regs, kwhc */
     private final List<long[]> buf = new ArrayList<>();
     private long lastFlush;
 
     /* 进行中的行程 */
     private long openId;
     private long openTs;
-    private int odoStart, kwhStart, socStart;
+    private int odoStart, kwhStart, socStart, aecStart;
     private int maxSpd, altGain, lastAlt, pts;
     private boolean hasAlt;
 
@@ -83,10 +83,31 @@ final class TripStore {
                     + "max_kmh INTEGER DEFAULT 0,"
                     + "alt_gain INTEGER DEFAULT 0,"
                     + "regen_wh INTEGER DEFAULT 0,"
-                    + "pts INTEGER DEFAULT 0)");
+                    + "pts INTEGER DEFAULT 0,"
+                    + "wh INTEGER DEFAULT 0,"
+                    + "aec_a INTEGER DEFAULT 0, aec_b INTEGER DEFAULT 0,"
+                    + "sig_a TEXT DEFAULT '', sig_b TEXT DEFAULT '')");
             try {
                 /* 老库（schema 1）没有这一列，补上；新库会抛「已存在」，忽略 */
                 db.execSQL("ALTER TABLE trip ADD COLUMN regen_wh INTEGER DEFAULT 0");
+            } catch (Throwable ignore) {
+                // 列已存在
+            }
+            try {
+                /* schema 3：wh 存算好的用电量；aec_a/aec_b 存平均电耗（0.01 kWh/100km） */
+                db.execSQL("ALTER TABLE trip ADD COLUMN wh INTEGER DEFAULT 0");
+                db.execSQL("ALTER TABLE trip ADD COLUMN aec_a INTEGER DEFAULT 0");
+                db.execSQL("ALTER TABLE trip ADD COLUMN aec_b INTEGER DEFAULT 0");
+                /* 老行程没存 AEC，只能用旧的累计电耗差值回填，符号统一成 kwh_b-kwh_a */
+                db.execSQL("UPDATE trip SET wh=kwh_b-kwh_a WHERE end_ts>0 AND kwh_b>kwh_a");
+            } catch (Throwable ignore) {
+                // 列已存在
+            }
+            try {
+                /* schema 4（采集版）：sig_a/sig_b 存行程开始/结束的全量信号快照 JSON，
+                 * 用来事后比对到底哪个信号能算准电耗。只读不参与计算，验完可删。 */
+                db.execSQL("ALTER TABLE trip ADD COLUMN sig_a TEXT DEFAULT ''");
+                db.execSQL("ALTER TABLE trip ADD COLUMN sig_b TEXT DEFAULT ''");
             } catch (Throwable ignore) {
                 // 列已存在
             }
@@ -94,7 +115,20 @@ final class TripStore {
             db.execSQL("CREATE TABLE IF NOT EXISTS point ("
                     + "ts INTEGER PRIMARY KEY,"
                     + "lat INTEGER, lon INTEGER, alt INTEGER,"
-                    + "spd INTEGER, cur INTEGER, soc INTEGER)");
+                    + "spd INTEGER, cur INTEGER, soc INTEGER,"
+                    + "volt INTEGER DEFAULT 0, aec INTEGER DEFAULT 0,"
+                    + "kwhs INTEGER DEFAULT 0, regs INTEGER DEFAULT 0, kwhc INTEGER DEFAULT 0)");
+            try {
+                /* schema 4（采集版）：每秒一并记下电压/平均电耗/各累计电耗，
+                 * 方便事后画曲线看哪个信号在动、跟里程对不对得上 */
+                db.execSQL("ALTER TABLE point ADD COLUMN volt INTEGER DEFAULT 0");
+                db.execSQL("ALTER TABLE point ADD COLUMN aec INTEGER DEFAULT 0");
+                db.execSQL("ALTER TABLE point ADD COLUMN kwhs INTEGER DEFAULT 0");
+                db.execSQL("ALTER TABLE point ADD COLUMN regs INTEGER DEFAULT 0");
+                db.execSQL("ALTER TABLE point ADD COLUMN kwhc INTEGER DEFAULT 0");
+            } catch (Throwable ignore) {
+                // 列已存在
+            }
             db.setVersion(SCHEMA);
             file = f;
             lastFlush = System.currentTimeMillis();
@@ -125,11 +159,12 @@ final class TripStore {
     /* ---------------- 写入 ---------------- */
 
     /** 采集线程每秒调一次。缓冲满一个周期就提交。 */
-    synchronized void addPoint(long ts, int lat, int lon, int alt, int spd, int cur, int soc) {
+    synchronized void addPoint(long ts, int lat, int lon, int alt, int spd, int cur, int soc,
+                               int volt, int aec, int kwhs, int regs, int kwhc) {
         if (db == null) {
             return;
         }
-        buf.add(new long[]{ts, lat, lon, alt, spd, cur, soc});
+        buf.add(new long[]{ts, lat, lon, alt, spd, cur, soc, volt, aec, kwhs, regs, kwhc});
 
         if (openId != 0) {
             pts++;
@@ -165,9 +200,10 @@ final class TripStore {
             db.beginTransaction();
             for (int i = 0; i < buf.size(); i++) {
                 long[] p = buf.get(i);
-                Object[] args = new Object[]{p[0], p[1], p[2], p[3], p[4], p[5], p[6]};
-                db.execSQL("INSERT OR REPLACE INTO point(ts,lat,lon,alt,spd,cur,soc)"
-                        + " VALUES(?,?,?,?,?,?,?)", args);
+                Object[] args = new Object[]{p[0], p[1], p[2], p[3], p[4], p[5], p[6],
+                        p[7], p[8], p[9], p[10], p[11]};
+                db.execSQL("INSERT OR REPLACE INTO point(ts,lat,lon,alt,spd,cur,soc,"
+                        + "volt,aec,kwhs,regs,kwhc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", args);
             }
             db.setTransactionSuccessful();
             Log.e(TAG, "trip db flush " + buf.size() + " pts");
@@ -193,14 +229,15 @@ final class TripStore {
         return openId;
     }
 
-    synchronized void startTrip(long ts, int odo, int kwh, int soc) {
+    synchronized void startTrip(long ts, int odo, int kwh, int soc, int aec, String sig) {
         if (db == null || openId != 0) {
             return;
         }
         try {
             int day = dayOf(ts);
-            db.execSQL("INSERT INTO trip(day,start_ts,odo_a,kwh_a,soc_a) VALUES(?,?,?,?,?)",
-                    new Object[]{day, ts, odo, kwh, soc});
+            db.execSQL("INSERT INTO trip(day,start_ts,odo_a,kwh_a,soc_a,aec_a,sig_a)"
+                            + " VALUES(?,?,?,?,?,?,?)",
+                    new Object[]{day, ts, odo, kwh, soc, aec, sig});
             Cursor c = db.rawQuery("SELECT last_insert_rowid()", null);
             openId = c.moveToFirst() ? c.getLong(0) : 0;
             c.close();
@@ -213,15 +250,35 @@ final class TripStore {
         odoStart = odo;
         kwhStart = kwh;
         socStart = soc;
+        aecStart = aec;
         maxSpd = 0;
         altGain = 0;
         lastAlt = 0;
         hasAlt = false;
         pts = 0;
-        Log.e(TAG, "trip start id=" + openId + " odo=" + odo + " kwh=" + kwh);
+        Log.e(TAG, "trip start id=" + openId + " odo=" + odo + " kwh=" + kwh + " aec=" + aec);
     }
 
-    synchronized void endTrip(long ts, int odo, int kwh, int soc, int regen, int minDur, int minOdo) {
+    /**
+     * 本段用电量（Wh）。优先用 AEC×里程 的差值：车机自己算的平均电耗
+     * IPK_AVERAGE_PC_AEC1 有 1 位小数（0.1 kWh/100km），比 BMS 那个整数 kWh 的
+     * 累计电耗准得多 —— 2.7km 的行程后者从 4 到 4，差值恒 0。
+     * aec 单位 0.01 kWh/100km，odo 单位米，所以 wh = (aec_b·odo_b − aec_a·odo_a) / 10000。
+     */
+    private int tripWh(int odo, int aec, int kwh) {
+        if (aec > 0 && aecStart > 0) {
+            long e2 = (long) aec * odo;
+            long e1 = (long) aecStart * odoStart;
+            if (e2 > e1) {
+                return (int) ((e2 - e1) / 10000L);
+            }
+        }
+        int wh = kwh - kwhStart;      /* AEC 读不到时回退到累计电耗差值 */
+        return wh > 0 ? wh : 0;
+    }
+
+    synchronized void endTrip(long ts, int odo, int kwh, int soc, int regen, int aec, String sig,
+                              int minDur, int minOdo) {
         if (db == null || openId == 0) {
             return;
         }
@@ -245,16 +302,18 @@ final class TripStore {
             openId = 0;
             return;
         }
+        int wh = tripWh(odo, aec, kwh);
         try {
             db.execSQL("UPDATE trip SET end_ts=?, dur_s=?, odo_b=?, kwh_b=?, soc_b=?,"
-                            + " max_kmh=?, alt_gain=?, regen_wh=?, pts=? WHERE id=?",
-                    new Object[]{ts, dur, odo, kwh, soc, maxSpd, altGain, regen, pts, id});
+                            + " max_kmh=?, alt_gain=?, regen_wh=?, pts=?, wh=?, aec_b=?, sig_b=?"
+                            + " WHERE id=?",
+                    new Object[]{ts, dur, odo, kwh, soc, maxSpd, altGain, regen, pts, wh, aec, sig, id});
         } catch (Throwable t) {
             Log.e(TAG, "trip end fail: " + t);
         }
         flushLocked();
         Log.e(TAG, "trip end id=" + id + " dur=" + dur + "s odo=" + (odo - odoStart)
-                + "m kwh=" + (kwhStart - kwh) + "Wh pts=" + pts);
+                + "m wh=" + wh + " pts=" + pts);
         openId = 0;
     }
 
@@ -327,7 +386,7 @@ final class TripStore {
 
             JSONArray rows = new JSONArray();
             c = db.rawQuery("SELECT id,start_ts,end_ts,dur_s,odo_a,odo_b,kwh_a,kwh_b,"
-                            + "max_kmh,alt_gain,soc_a,soc_b,pts,regen_wh FROM trip WHERE end_ts>0"
+                            + "max_kmh,alt_gain,soc_a,soc_b,pts,regen_wh,wh FROM trip WHERE end_ts>0"
                             + " ORDER BY start_ts DESC LIMIT ? OFFSET ?",
                     new String[]{String.valueOf(size), String.valueOf((page - 1) * size)});
             while (c.moveToNext()) {
@@ -352,7 +411,7 @@ final class TripStore {
         }
         try {
             Cursor c = db.rawQuery("SELECT id,start_ts,end_ts,dur_s,odo_a,odo_b,kwh_a,kwh_b,"
-                            + "max_kmh,alt_gain,soc_a,soc_b,pts,regen_wh FROM trip WHERE id=?",
+                            + "max_kmh,alt_gain,soc_a,soc_b,pts,regen_wh,wh FROM trip WHERE id=?",
                     new String[]{String.valueOf(id)});
             if (!c.moveToFirst()) {
                 c.close();
@@ -449,7 +508,7 @@ final class TripStore {
             long t0 = rg[0], t1 = rg[1];
 
             Cursor cur = db.rawQuery("SELECT COUNT(*),SUM(odo_b-odo_a),SUM(dur_s),"
-                            + "SUM(kwh_a-kwh_b),MAX(max_kmh),SUM(alt_gain),SUM(regen_wh) FROM trip"
+                            + "SUM(wh),MAX(max_kmh),SUM(alt_gain),SUM(regen_wh) FROM trip"
                             + " WHERE day=? AND end_ts>0",
                     new String[]{String.valueOf(day)});
             if (cur.moveToFirst()) {
@@ -496,7 +555,7 @@ final class TripStore {
         try {
             JSONArray rows = new JSONArray();
             Cursor c = db.rawQuery("SELECT day,COUNT(*),SUM(odo_b-odo_a),SUM(dur_s),"
-                            + "SUM(kwh_a-kwh_b),MAX(max_kmh) FROM trip WHERE end_ts>0"
+                            + "SUM(wh),MAX(max_kmh) FROM trip WHERE end_ts>0"
                             + " GROUP BY day ORDER BY day DESC LIMIT ?",
                     new String[]{String.valueOf(days)});
             while (c.moveToNext()) {
@@ -527,9 +586,12 @@ final class TripStore {
         if (odo < 0) {
             odo = c.getLong(5);          /* 小计里程中途被清零：用清零后的值 */
         }
-        long wh = c.getLong(7) - c.getLong(6);
-        if (wh < 0) {
-            wh = c.getLong(7);           /* 中途充过电：用充电后的累计 */
+        long wh = c.getLong(14);         /* 算好的用电量；老行程为 0 时回退到累计电耗差值 */
+        if (wh <= 0) {
+            wh = c.getLong(7) - c.getLong(6);
+            if (wh < 0) {
+                wh = 0;
+            }
         }
         r.put("odo", odo);              /* 米 */
         r.put("wh", wh);                /* 瓦时 */
