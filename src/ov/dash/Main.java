@@ -270,6 +270,17 @@ public class Main extends Activity {
             }
         }
 
+        /** 点版本号：检查并安装新版本。 */
+        @JavascriptInterface
+        public void checkUpdate() {
+            Updater.check(Main.this, new Updater.Cb() {
+                @Override
+                public void on(String text, boolean bad) {
+                    jsCall2("onUpdate", text, bad);
+                }
+            });
+        }
+
         /** 行程列表分页。 */
         @JavascriptInterface
         public String trips(int page, int size) {
@@ -420,6 +431,30 @@ public class Main extends Activity {
         } catch (Throwable t) {
             Log.e(TAG, "jsCall fail: " + t);
         }
+    }
+
+    /**
+     * 带一个布尔参数的 JS 回调，用来区分成功/失败样式。
+     * 升级流程在后台线程跑，而 WebView 只能在主线程调，所以这里必须切回去。
+     */
+    private void jsCall2(final String fn, final String text, final boolean bad) {
+        if (fn == null || fn.isEmpty()) {
+            return;
+        }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (web == null) {
+                    return;
+                }
+                try {
+                    web.evaluateJavascript("window." + fn + "&&window." + fn + "("
+                            + JSONObject.quote(text) + "," + bad + ")", null);
+                } catch (Throwable t) {
+                    Log.e(TAG, "jsCall2 fail: " + t);
+                }
+            }
+        });
     }
 
     private String localIp() {

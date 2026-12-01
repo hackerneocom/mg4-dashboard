@@ -70,6 +70,8 @@ public class DashService extends Service {
     static final String ACTION_CONFIG = "ov.dash.config";
     /** 整个服务重启：导入备份后用，让 keys.txt 也重新加载。 */
     static final String ACTION_RESTART = "ov.dash.restart";
+    /** 手动触发自升级检查（调试用，adb 广播即可）。 */
+    static final String ACTION_UPDATE = "ov.dash.update";
     static final String ACTION_PROBE = "ov.dash.probe";
     static final String ACTION_SCAN = "ov.dash.scan";
     static final String ACTION_TOP = "ov.dash.top";
@@ -159,6 +161,8 @@ public class DashService extends Service {
                 applyConfigLight();
             } else if (ACTION_RESTART.equals(a)) {
                 restartSelf();
+            } else if (ACTION_UPDATE.equals(a)) {
+                Updater.check(DashService.this, null);
             } else if (ACTION_CHECK.equals(a)) {
                 handler.post(topChecker);
             } else if (ACTION_PROBE.equals(a)) {
@@ -307,6 +311,7 @@ public class DashService extends Service {
         f.addAction(ACTION_RELOAD);
         f.addAction(ACTION_CONFIG);
         f.addAction(ACTION_RESTART);
+        f.addAction(ACTION_UPDATE);
         f.addAction(ACTION_PROBE);
         f.addAction(ACTION_SCAN);
         f.addAction(ACTION_TOP);

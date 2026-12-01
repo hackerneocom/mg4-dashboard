@@ -370,7 +370,11 @@
     <div class="pane" id="pane-about">
       <div class="box">
         <div class="box-h"><div class="box-t">关于<span class="tag">MGx 车机仪表盘</span></div></div>
-        <div class="row"><div class="k">版本</div><div class="v" id="ab-ver">—</div></div>
+        <div class="row">
+          <div class="k">版本</div>
+          <div class="v"><span id="ab-ver">—</span>
+            <button class="link" id="btn-update">检查更新</button></div>
+        </div>
         <div class="row"><div class="k">源码</div><div class="v"><span class="url">https://github.com/kicer/mg4-dashboard</span></div></div>
         <div class="row"><div class="k">数据目录</div><div class="v"><span class="url" id="ab-root">—</span></div></div>
         <div class="row"><div class="k">行程库</div><div class="v"><span class="url" id="ab-db">—</span></div></div>
@@ -1167,6 +1171,20 @@ document.getElementById('trip-back').onclick = function () {
 };
 
 document.getElementById('save').onclick = saveAll;
+
+/* 手动升级：下载 → POST 给车机本机的德赛 xadb（8080），它带 -i 装，图标不会丢 */
+document.getElementById('btn-update').onclick = function () {
+  if (!window.dash || !dash.checkUpdate) {
+    toast('预览环境不支持', true);
+    return;
+  }
+  dash.checkUpdate();
+};
+
+/* Updater 的回调 */
+window.onUpdate = function (text, bad) {
+  toast(text, bad);
+};
 
 /* 备份：整个数据目录 → Download/ov.dash */
 document.getElementById('btn-backup').onclick = function () {
