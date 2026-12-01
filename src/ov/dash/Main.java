@@ -143,6 +143,7 @@ public class Main extends Activity {
                         ? ts.file().getAbsolutePath() : "");
                 o.put("usb", Paths.usbRoot(Main.this) != null);
                 o.put("adb", AdbShell.reachable());
+                o.put("perm", Perms.state());
                 o.put("a11y", a11yOn());
                 o.put("ver", verName());
                 o.put("config", readConfigText());
@@ -269,6 +270,75 @@ public class Main extends Activity {
                 Log.e(TAG, "import fail: " + t);
                 return String.valueOf(t);
             }
+        }
+
+        /** 只读刷新权限状态（不修），设置页打开时用。 */
+        @JavascriptInterface
+        public void permRefresh() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String st = Perms.readOnly(Main.this);
+                        /* 静默刷新：只更新行内状态，不弹 toast */
+                        jsCall2("onPermsSilent", st, !Perms.ok());
+                    } catch (Throwable t) {
+                        jsCall2("onPerms", "自检异常", true);
+                    }
+                }
+            }, "ovdash-permrefresh").start();
+        }
+
+        /** 权限自检的当前状态，给设置页刷新用。 */
+        @JavascriptInterface
+        public String permState() {
+            return Perms.state();
+        }
+
+        /** 一键修复权限，结果异步回调到 onPerms()。 */
+        @JavascriptInterface
+        public void fixPerms() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String fixed = Perms.checkAndFix(Main.this);
+                        String st = Perms.state();
+                        boolean ok = "全部正常".equals(st);
+                        String msg;
+                        if (!ok) {
+                            msg = st;                       /* 仍缺：xxx */
+                        } else if (fixed.isEmpty()) {
+                            msg = "权限已就绪";
+                        } else {
+                            msg = "已修复：" + fixed.trim();
+                        }
+                        jsCall2("onPerms", msg, !ok);
+                    } catch (Throwable t) {
+                        Log.e(TAG, "fixPerms fail: " + t);
+                        jsCall2("onPerms", "修复失败", true);
+                    }
+                }
+            }, "ovdash-fixperms").start();
+        }
+
+        /** 开 / 关 adbd 的 TCP 监听，结果异步回调到 onAdb()。 */
+        @JavascriptInterface
+        public void setAdb(final boolean on) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    boolean ok = AdbShell.setTcp(on);
+                    jsCall2("onAdb", ok ? (on ? "ADB 已开启" : "ADB 已关闭")
+                            : "操作失败，请检查权限", !ok);
+                }
+            }, "ovdash-adbtoggle").start();
+        }
+
+        /** 当前 adbd TCP 状态。 */
+        @JavascriptInterface
+        public boolean adbOn() {
+            return AdbShell.reachable();
         }
 
         /** 点版本号：检查并安装新版本。 */

@@ -50,7 +50,7 @@ final class Updater {
                     return;
                 }
                 if (!AdbShell.reachable() && !enableAdbTcp()) {
-                    say(cb, "adbd 没开无线调试：请打开车机上的「德赛西威无线 adb」并点「开启」", true);
+                    say(cb, "adbd 没开无线调试，请在车机上开启无线 adb", true);
                     return;
                 }
                 File out = new File(ctx.getCacheDir(), "update.apk");
@@ -86,7 +86,7 @@ final class Updater {
     }
 
     /**
-     * 自己试着把 adbd 的 TCP 监听打开，照德赛那套命令序列：
+     * 自己试着把 adbd 的 TCP 监听打开，用车机自带无线 adb 那套命令序列：
      * sys.usb.config none → service.adb.tcp.port 5555 → sys.usb.config adb。
      * 中间那步会触发 init 重启 adbd。属性写不进去（SELinux 拒绝）就只能靠用户手动开。
      */
@@ -198,7 +198,10 @@ final class Updater {
         try {
             File dst = new File("/sdcard/Download/ovdash-update.apk");
             Paths.copyFile(apk, dst);
-            writeText(new File(PENDING), expectVer);
+            if (expectVer != null) {
+                /* 手动上传的包装完不知道版本，跳过对账 */
+                writeText(new File(PENDING), expectVer);
+            }
             String cmd = "pm install --user 0 -i com.zone.hmi.appstore -r "
                     + dst.getAbsolutePath();
             Log.e(TAG, "update: " + cmd);

@@ -110,6 +110,48 @@ final class AdbShell {
         }
     }
 
+    /**
+     * 开 / 关 adbd 的 TCP 监听。跟车机自带无线 adb 的序列一样：
+     * sys.usb.config none → service.adb.tcp.port → sys.usb.config adb。
+     * 关的时候 port 写 0。返回操作后的实际状态。
+     */
+    static boolean setTcp(boolean on) {
+        /* 三条分开兜：中间一条失败也得把 sys.usb.config 恢复成 adb，
+           否则 USB 配置会停在 none */
+        try {
+            sh("setprop", "sys.usb.config", "none");
+        } catch (Throwable t) {
+            Log.e(TAG, "adb setTcp(1) fail: " + t);
+        }
+        try {
+            sh("setprop", "service.adb.tcp.port", on ? "5555" : "0");
+        } catch (Throwable t) {
+            Log.e(TAG, "adb setTcp(2) fail: " + t);
+        }
+        try {
+            sh("setprop", "sys.usb.config", "adb");
+        } catch (Throwable t) {
+            Log.e(TAG, "adb setTcp(3) fail: " + t);
+        }
+        for (int i = 0; i < 10; i++) {
+            if (reachable() == on) {
+                return true;
+            }
+            try {
+                Thread.sleep(500);
+            } catch (Throwable ignore) {
+                // ignore
+            }
+        }
+        return reachable() == on;
+    }
+
+    private static void sh(String... args) throws Exception {
+        Process p = Runtime.getRuntime().exec(args);
+        int code = p.waitFor();
+        Log.e(TAG, "adb: " + String.join(" ", args) + " -> " + code);
+    }
+
     /** 端口通不通，1.5 秒超时。 */
     static boolean reachable() {
         Socket s = new Socket();

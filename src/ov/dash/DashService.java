@@ -116,7 +116,6 @@ public class DashService extends Service {
     private int lastGear = -999;
     /** 最近一次采集结果，采集线程写、HTTP 线程读。 */
     private volatile String lastJson;
-    private volatile long lastJsonAt;
 
     /** 一块屏一个 WebView。 */
     private static final class ScreenCtx {
@@ -136,7 +135,6 @@ public class DashService extends Service {
             final String json = collectJson();
             if (json != null) {
                 lastJson = json;
-                lastJsonAt = System.currentTimeMillis();
                 feedTrip();
                 handler.post(new Runnable() {
                     @Override
@@ -180,10 +178,14 @@ public class DashService extends Service {
                     @Override
                     public void run() {
                         try {
-                            String r = AdbShell.exec(DashService.this, "id", 10000);
-                            Log.e(TAG, "adbtest ok: " + r.trim());
-                        } catch (Throwable t) {
-                            Log.e(TAG, "adbtest fail: " + t);
+                            String r1 = AdbShell.exec(DashService.this,
+                                    "appops get ov.dash GET_USAGE_STATS", 8000);
+                            Log.e(TAG, "adbtest single -> [" + r1.trim() + "]");
+                            String r2 = AdbShell.exec(DashService.this,
+                                    "settings get secure enabled_accessibility_services", 8000);
+                            Log.e(TAG, "adbtest settings -> [" + r2.trim() + "]");
+                        } catch (Throwable e) {
+                            Log.e(TAG, "adbtest fail: " + e);
                         }
                     }
                 }, "ovdash-adbtest").start();
@@ -253,6 +255,33 @@ public class DashService extends Service {
         Log.e(TAG, "config loaded: refresh=" + cfg.refresh + " screens=" + cfg.screens.size());
 
         copyMissingAssets();
+        /* 开机自检：appops / 通知监听 / 无障碍，缺了用 adb shell 补上 */
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            String fixed = Perms.checkAndFix(DashService.this);
+                            /* 首次安装时权限是后补的：启动阶段 addView 已经失败过，
+                               补完必须重建一次，否则浮层永远不出现 */
+                            if (fixed != null && !fixed.isEmpty()) {
+                                Log.e(TAG, "perms fixed, rebuild screens");
+                                handler.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        reloadAll();
+                                    }
+                                });
+                            }
+                        } catch (Throwable t) {
+                            Log.e(TAG, "perms thread fail: " + t);
+                        }
+                    }
+                }, "ovdash-perms").start();
+            }
+        }, 5000);
         /* pm install 会先杀掉本进程再继续装，所以结果日志要等它写完再读 */
         handler.postDelayed(new Runnable() {
             @Override
@@ -608,10 +637,6 @@ public class DashService extends Service {
                 return lastJson;
             }
 
-            @Override
-            public double ageSec() {
-                return lastJsonAt == 0 ? -1 : (System.currentTimeMillis() - lastJsonAt) / 1000.0;
-            }
         });
         if (f.start()) {
             http = f;
