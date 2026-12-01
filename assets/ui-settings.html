@@ -393,6 +393,7 @@
         <div class="row"><div class="k">行程库</div><div class="v"><span class="url" id="ab-db">—</span></div></div>
         <div class="row"><div class="k">局域网 IP</div><div class="v"><span class="url" id="ab-ip">—</span></div></div>
         <div class="row"><div class="k">无障碍</div><div class="v" id="ab-a11y">—</div></div>
+        <div class="row"><div class="k">ADB 5555</div><div class="v" id="ab-adb">—</div></div>
       </div>
     </div>
   </div>
@@ -685,6 +686,9 @@ function renderAbout() {
   var a = document.getElementById('ab-a11y');
   a.className = info.a11y ? 'ok' : 'warn';
   a.textContent = info.a11y ? '已开启' : '未开启';
+  var ad = document.getElementById('ab-adb');
+  ad.className = info.adb ? 'ok' : 'warn';
+  ad.textContent = info.adb ? '已开启' : '未开启';
 }
 
 /* ---------- 行程 ---------- */

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ov.dash"
-    android:versionCode="132"
-    android:versionName="1.0.32">
+    android:versionCode="133"
+    android:versionName="1.0.33">
 
     <uses-permission android:name="zone.permission.vehicle.DEVICE_GET" />
     <uses-permission android:name="zone.permission.vehicle.BODY_GET" />

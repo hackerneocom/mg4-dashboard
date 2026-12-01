@@ -142,6 +142,7 @@ public class Main extends Activity {
                 o.put("tripDb", ts != null && ts.file() != null
                         ? ts.file().getAbsolutePath() : "");
                 o.put("usb", Paths.usbRoot(Main.this) != null);
+                o.put("adb", AdbShell.reachable());
                 o.put("a11y", a11yOn());
                 o.put("ver", verName());
                 o.put("config", readConfigText());
