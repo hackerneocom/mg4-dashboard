@@ -179,6 +179,12 @@
   .pager span{font-size:17px;color:#7f9aab}
 
   canvas.chart{display:block;width:100%;height:170px}
+  /* 行程详情的两张图：占满屏宽、上下两行，画布高度 +1/5。
+   * 带 .grid2 前缀提高特异性，否则被后面的 .grid2 规则覆盖成半宽 flex 两列；
+   * margin-right:0 抵消 .grid2 的 -20px，否则两张图比上面的卡宽 20px、右凸。 */
+  .grid2.chart-grid{display:block;margin-right:0}
+  .grid2.chart-grid > .box{width:100%;margin-right:0;margin-bottom:20px}
+  .grid2.chart-grid canvas.chart{height:204px}
   .peak{font-size:15px;color:#7f9aab}
   .peak b{color:#cfdde7;font-weight:600}
 
@@ -309,7 +315,7 @@
           <div class="trackbox"><canvas class="track" id="dtrack"></canvas></div>
         </div>
 
-        <div class="grid2">
+        <div class="grid2 chart-grid">
           <div class="box">
             <div class="box-h"><div class="box-t">速度<span class="tag">km/h</span></div>
               <div class="peak" id="pk-spd">—</div></div>
@@ -1172,8 +1178,8 @@ function showDayDetail(day) {
 }
 
 function drawCharts(pts) {
-  drawChart('ch-spd', pts, 1, '#00e5ff', 1, 20, 60);
-  drawChart('ch-cur', pts, 2, '#66d9a0', 1, 50, 100);
+  drawChart('ch-spd', pts, 1, '#00e5ff', 1, 20, 60, true);   /* 速度不可能为负 */
+  drawChart('ch-cur', pts, 2, '#66d9a0', 1, 50, 100, false); /* 电流有回收，允许负 */
   setPeak('pk-spd', pts, 1, 1, 'km/h');
   setPeak('pk-cur', pts, 2, 1, 'A');
 }
@@ -1206,7 +1212,7 @@ function niceRange(lo, hi, step, minSpan) {
   return [Math.floor(lo / step) * step, Math.ceil(hi / step) * step];
 }
 
-function drawChart(id, pts, idx, color, scale, step, minSpan) {
+function drawChart(id, pts, idx, color, scale, step, minSpan, noNeg) {
   var cv = document.getElementById(id);
   var w = cv.clientWidth || 900, h = cv.clientHeight || 170;
   var dpr = window.devicePixelRatio || 1;
@@ -1234,9 +1240,44 @@ function drawChart(id, pts, idx, color, scale, step, minSpan) {
   var rg = niceRange(lo, hi, step, minSpan);
   lo = rg[0];
   hi = rg[1];
+  /* 速度这类不可能为负的量：niceRange 在跨度不够时会以中点外扩，
+   * 一段里最高速才 10 时会被扩成 -25~35，刻度就出现 -20 了。 */
+  if (noNeg && lo < 0) {
+    lo = 0;
+    if (hi <= 0) { hi = step; }
+  }
   var span = hi - lo;
   var padT = 14, padB = 22;
-  var x = function (i) { return 6 + i * (w - 12) / Math.max(1, pts.length - 1); };
+
+  /* x 轴不按索引均分：point 只在 D 档记点，停车熄火期间是空白，
+   * 均分的话「20 分钟停车」和「1 秒间隔」在图上一模一样宽，断开也看不出来。
+   * 改成按断档（>15 秒）把点切成若干段，段间留 GAP，每段内再按点数分宽度。 */
+  var GAP = 10;
+  var groups = [];
+  var cur = [0];
+  for (var gi2 = 1; gi2 < pts.length; gi2++) {
+    if (pts[gi2][0] - pts[gi2 - 1][0] > 15000) {
+      groups.push(cur);
+      cur = [];
+    }
+    cur.push(gi2);
+  }
+  if (cur.length) { groups.push(cur); }
+
+  var usable = (w - 12) - GAP * Math.max(0, groups.length - 1);
+  var xmap = new Array(pts.length);
+  var accX = 6;
+  for (var g2 = 0; g2 < groups.length; g2++) {
+    var gpts = groups[g2];
+    var segW = usable * gpts.length / pts.length;
+    for (var k2 = 0; k2 < gpts.length; k2++) {
+      xmap[gpts[k2]] = gpts.length > 1
+        ? accX + segW * k2 / (gpts.length - 1)
+        : accX + segW / 2;
+    }
+    accX += segW + GAP;
+  }
+  var x = function (i) { return xmap[i] == null ? 6 : xmap[i]; };
 
   var y = function (v) { return padT + (1 - (v - lo) / span) * (h - padT - padB); };
   /* 网格：三条横线 */
@@ -1250,17 +1291,30 @@ function drawChart(id, pts, idx, color, scale, step, minSpan) {
     ctx.stroke();
   }
 
-  ctx.strokeStyle = color;
+  /* 每段一条独立曲线，用不同颜色区分（段多时颜色循环） */
+  var PALETTE = ['#00e5ff', '#66d9a0', '#ffb020', '#c084fc', '#f472b6', '#38bdf8'];
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  var started = false;
-  for (var i = 0; i < pts.length; i++) {
-    var v2 = pts[i][idx] * scale;
-    if (idx === 3 && v2 < -1000) { started = false; continue; }
-    if (!started) { ctx.moveTo(x(i), y(v2)); started = true; }
-    else ctx.lineTo(x(i), y(v2));
+  ctx.lineJoin = 'round';
+  for (var gd = 0; gd < groups.length; gd++) {
+    var gp = groups[gd];
+    ctx.strokeStyle = (groups.length > 1) ? PALETTE[gd % PALETTE.length] : color;
+    ctx.beginPath();
+    for (var kd = 0; kd < gp.length; kd++) {
+      var i2 = gp[kd];
+      var v2 = pts[i2][idx] * scale;
+      if (kd === 0) ctx.moveTo(x(i2), y(v2));
+      else ctx.lineTo(x(i2), y(v2));
+    }
+    ctx.stroke();
+    /* 单点段画个小圆，否则什么都没有 */
+    if (gp.length === 1) {
+      var v3 = pts[gp[0]][idx] * scale;
+      ctx.beginPath();
+      ctx.arc(x(gp[0]), y(v3), 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fill();
+    }
   }
-  ctx.stroke();
 
   /* 上下界标注 */
   ctx.fillStyle = 'rgba(255,255,255,.45)';
