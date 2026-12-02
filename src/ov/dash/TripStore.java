@@ -290,8 +290,16 @@ final class TripStore {
                 lastTrip1 = trip1;
                 hasLastTrip1 = true;
             } else if (gear == gearP) {
-                if (openId != 0) {
+                /* TRIP1 清零（停车满 1 小时）后再挂 P，读到的是 0。
+                 * 不加这个判断就会拿 0 去覆盖已经封账的终值，
+                 * 整条行程变成 0 里程 0 电量（实测 12-02 18:52 那份库就是这样：
+                 * seg#5 写入了 trip1=2400/aec=7700，seg#7 又用 0 盖掉了）。 */
+                boolean cleared = trip1 < lastTrip1 - 50;      /* 50 米容差 */
+                if (openId != 0 && !cleared) {
                     closeTrip(ts, trip1, aec, soc);
+                    lastTrip1 = trip1;
+                } else if (cleared) {
+                    Log.e(TAG, "trip skip close: TRIP1 已清零 (" + trip1 + " < " + lastTrip1 + ")");
                 }
             }
         } catch (Throwable t) {
