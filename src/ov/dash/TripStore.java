@@ -416,7 +416,7 @@ final class TripStore {
             o.put("trip", row);
 
             JSONArray pts = new JSONArray();
-            c = db.rawQuery("SELECT ts,spd,cur,alt FROM point WHERE ts>=? AND ts<=?"
+            c = db.rawQuery("SELECT ts,spd,cur,alt,lat,lon,volt FROM point WHERE ts>=? AND ts<=?"
                             + " AND (ts/1000)%?=0 ORDER BY ts",
                     new String[]{String.valueOf(st), String.valueOf(en), String.valueOf(step)});
             while (c.moveToNext()) {
@@ -517,7 +517,7 @@ final class TripStore {
             cur.close();
 
             JSONArray pts = new JSONArray();
-            cur = db.rawQuery("SELECT ts,spd,cur,alt FROM point WHERE ts>=? AND ts<=?"
+            cur = db.rawQuery("SELECT ts,spd,cur,alt,lat,lon,volt FROM point WHERE ts>=? AND ts<=?"
                             + " AND (ts/1000)%?=0 ORDER BY ts",
                     new String[]{String.valueOf(t0), String.valueOf(t1), String.valueOf(step)});
             while (cur.moveToNext()) {

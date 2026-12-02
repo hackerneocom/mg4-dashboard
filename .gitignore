@@ -8,3 +8,6 @@ __pycache__/
 
 # macOS Finder 元数据
 .DS_Store
+
+# 本地预览用的车机导出数据
+dev/mock.json

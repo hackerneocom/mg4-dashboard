@@ -43,13 +43,14 @@ var mapScale = 0;             /* 轨迹图比例尺（像素/米） */
 var mapCx = 0, mapCy = 0;     /* 轨迹图中心（米，相对轨迹第一个点） */
 var dotX = null, dotY = null; /* 当前位置的屏幕坐标 */
 var gpsFirst = null, gpsLast = null;  /* 首/末个有定位的采样，缓存起来免每帧扫全表 */
+var gpsPerm = null;           /* 定位权限状态：false=真没权限，null=还不知道 */
 var tp = [0, 0, 0, 0];        /* FL FR RL RR 胎压 */
 var trip1 = 0;                /* 小记里程 1 */
 var drivingSec = 0;           /* 行车时长（秒） */
 var inTemp = 0, outTemp = 0;  /* 车内 IACINCARTEM / 车外 OUTSIDE_TEP */
 
 var SERIES = [
-  { key: 'speed',   name: '车速', min: 0,   max: 150, unit: 'km/h', c: '0,229,255', dec: 0,
+  { key: 'speed',   name: '速度', min: 0,   max: 150, unit: 'km/h', c: '0,229,255', dec: 0,
     refs: [60, 120] },
   { key: 'current', name: '电流', min: -60, max: 160, unit: 'A',    c: '0,255,168', dec: 1,
     refs: [0, 100], zero: 0 }
@@ -110,7 +111,7 @@ function drawSeries(s, x, y, w, h) {
   ctx.fillStyle = 'rgba(' + s.c + ',.95)';
   ctx.fillText(cv.toFixed(s.dec) + ' ' + s.unit, x + w - 20, y + 42);
 
-  /* 车速卡片右下角显示档位。GEAR 是顺序编码：P=2 R=3 N=4 D=5（这台车机实测） */
+  /* 速度卡片右下角直接显示档位值。GEAR 是顺序编码：P=2 R=3 N=4 D=5（这台车机实测） */
   if (s.key === 'speed') {
     var g = '--';
     if (gear === 2) g = 'P';
@@ -119,7 +120,7 @@ function drawSeries(s, x, y, w, h) {
     else if (gear === 5) g = 'D';
     else if (gear) g = String(gear);
     ctx.font = '500 18px -apple-system, "Noto Sans CJK SC", sans-serif';
-    drawSegs([['档位 ', 0], [g, 1]], x + w - 20, y + h - 14, 'right');
+    drawSegs([[g, 1]], x + w - 20, y + h - 14, 'right');
   }
 
   /* 电流卡片右下角显示电压 */
@@ -225,11 +226,12 @@ function drawCompass(x, y, w, h) {
   /* ---- 轨迹：经纬度投影成米，整条路线自动缩放居中，北向上 ---- */
   var first = gpsFirst, last = gpsLast;
   if (!last) {
-    /* 权限被车机收回时这里就是唯一的提示，要能指导用户下一步动作 */
+    /* 没定位要分两种：真没权限才提示去授权，有权限只是还没定上位就只说等待 */
     ctx.textAlign = 'center';
     ctx.font = '500 15px -apple-system, "Noto Sans CJK SC", sans-serif';
     ctx.fillStyle = 'rgba(255,167,38,.85)';
-    ctx.fillText('无定位 · 打开设置页授权', cx, cy + r + 36);
+    ctx.fillText(gpsPerm === false ? '定位权限未授予 · 去设置页授权' : '等待 GPS 定位…',
+                 cx, cy + r + 36);
     return;
   }
 
@@ -400,6 +402,7 @@ requestAnimationFrame(loop);
 
 window.onData = function (d) {
   settle = 60;   /* 有数据进来就画 2 秒，足够平滑过渡收敛 */
+  if (d.gpsPerm != null) gpsPerm = d.gpsPerm;
   targetSpeed = d.SPEED == null ? 0 : d.SPEED;
   if (d.BMS_SOC_PERCENT != null) soc = d.BMS_SOC_PERCENT;
   if (d.RANGE != null) range = d.RANGE;

@@ -522,6 +522,7 @@ final class Signals {
             return;
         }
         Location best = null;
+        boolean denied = false;
         try {
             for (String p : new String[]{"gps", "network"}) {
                 Location l = lm.getLastKnownLocation(p);
@@ -529,13 +530,19 @@ final class Signals {
                     best = l;
                 }
             }
+        } catch (SecurityException se) {
+            denied = true;               /* 真没权限，和「有权限但没定上位」不是一回事 */
         } catch (Throwable t) {
             return;
         }
-        if (best == null) {
-            return;
-        }
         try {
+            /* 权限和定位状态分开给：权限被收回才提示去授权，
+             * 有权限只是还没定上位就只说等待，否则地库里也会喊「打开设置页授权」 */
+            o.put("gpsPerm", !denied);
+            o.put("gpsFix", best != null);
+            if (best == null) {
+                return;
+            }
             o.put("lat", round((float) best.getLatitude(), 6));
             o.put("lon", round((float) best.getLongitude(), 6));
             if (best.hasSpeed()) {

@@ -186,6 +186,16 @@
   .grid2{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;
     margin-right:-20px}
   .grid2 > .box{width:calc(50% - 20px);margin-right:20px;margin-bottom:20px}
+  /* 服务卡片底部：扫码入口。左侧留 110px 和上面 .row .k 同宽，
+     二维码左边缘就和「地址」那行的网址对齐 */
+  .qrw{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;
+    margin-top:4px}
+  .qrw .qlbl{width:110px;flex:0 0 auto}
+  .qrw .qbody{display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;
+    -webkit-align-items:flex-start;align-items:flex-start;gap:14px;flex:1 1 auto}
+  .qrw svg{display:block;width:178px;height:178px;padding:9px;border-radius:10px;
+    background:#fff}
+  .qrw .tip{margin:0;font-size:15px;color:#7f9aab;line-height:1.5}
   /* 详情里的汇总要紧凑一点，否则 7 个数字把卡片撑得很高 */
   .grid2 .stats{grid-template-columns:repeat(2,1fr);grid-column-gap:18px;grid-row-gap:20px}
   .grid2 .stat b{font-size:28px}
@@ -286,8 +296,8 @@
       </div>
 
       <div id="trip-l2" style="display:none">
-        <div class="grid2">
-          <div class="box">
+        <div class="box today-box" style="margin-bottom:20px">
+          <div class="today-left">
             <div class="box-h det-h">
               <button class="iconbtn" id="trip-back">
                 <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
@@ -296,15 +306,14 @@
             </div>
             <div class="stats" id="det-sum"></div>
           </div>
+          <div class="trackbox"><canvas class="track" id="dtrack"></canvas></div>
+        </div>
+
+        <div class="grid2">
           <div class="box">
             <div class="box-h"><div class="box-t">速度<span class="tag">km/h</span></div>
               <div class="peak" id="pk-spd">—</div></div>
             <canvas class="chart" id="ch-spd"></canvas>
-          </div>
-          <div class="box">
-            <div class="box-h"><div class="box-t">海拔<span class="tag">m</span></div>
-              <div class="peak" id="pk-alt">—</div></div>
-            <canvas class="chart" id="ch-alt"></canvas>
           </div>
           <div class="box">
             <div class="box-h"><div class="box-t">电流<span class="tag">A</span></div>
@@ -385,6 +394,13 @@
             <div class="k">地址</div>
             <div class="v"><span class="url" id="http-url">—</span></div>
           </div>
+          <div class="qrw" id="qrw">
+            <div class="qlbl"></div>
+            <div class="qbody">
+              <div id="qrimg"></div>
+              <p class="tip">扫码安装软件、查看车机数据</p>
+            </div>
+          </div>
         </div>
 
         <div class="box">
@@ -418,7 +434,6 @@
         </div>
         <div class="row"><div class="k">源码</div><div class="v"><span class="url">https://github.com/kicer/mg4-dashboard</span></div></div>
         <div class="row"><div class="k">数据目录</div><div class="v"><span class="url" id="ab-root">—</span></div></div>
-        <div class="row"><div class="k">行程库</div><div class="v"><span class="url" id="ab-db">—</span></div></div>
         <div class="row">
           <div class="k">应用权限</div>
           <div class="v ver-v"><span id="ab-perm">—</span>
@@ -442,6 +457,7 @@
   <div class="sheet-b" id="sheet-b"></div>
 </div>
 
+<script src="qrcode.js"></script>
 <script>
 var info = null, cfg = null, pages = [];
 var dirty = false;
@@ -694,9 +710,31 @@ function updUrl() {
   if (!h.enabled) {
     t.textContent = '已关闭';
   } else if (!info.ip) {
-    t.textContent = '未连接局域网，外部无法访问';
+    t.textContent = '连接 WiFi 热点后使用';
   } else {
     t.textContent = 'http://' + info.ip + ':' + h.port;
+  }
+  renderQr();
+}
+
+/* 服务卡片底部：手机扫码直达本页 HTTP 服务。IP 会变，只能在车机上现生成 */
+function renderQr() {
+  var box = document.getElementById('qrw');
+  var img = document.getElementById('qrimg');
+  if (!box || !img) return;
+  var h = cfg.http || {};
+  if (!h.enabled || !info.ip || !window.qrcode) {
+    box.style.display = 'none';
+    return;
+  }
+  try {
+    var qr = qrcode(0, 'M');
+    qr.addData('http://' + info.ip + ':' + (h.port || 8090) + '/');
+    qr.make();
+    img.innerHTML = qr.createSvgTag({cellSize: 4, margin: 4});
+    box.style.display = '';
+  } catch (e) {
+    box.style.display = 'none';
   }
 }
 
@@ -725,7 +763,6 @@ function renderAbout() {
   document.getElementById('ver').textContent = 'v' + (info.ver || '?');
   document.getElementById('ab-ver').textContent = 'v' + (info.ver || '?');
   document.getElementById('ab-root').textContent = info.root || '—';
-  document.getElementById('ab-db').textContent = info.tripDb || '（未打开）';
   renderPerm();
   renderAdb();
 }
@@ -951,7 +988,29 @@ function loadTripDay(st) {
 
 /* 今日轨迹：跟主屏罗盘卡一个样子——圆形刻度环 + 十字 + 方位，北向上，橙色折线 */
 function drawTodayTrack() {
-  var cv = document.getElementById('track');
+  var pts = [];
+  try {
+    /* 方法名必须和 Main.java 的 @JavascriptInterface 一致：tripTrack，不是 track */
+    var d = JSON.parse(dash.tripTrack(todayKey(), 400));
+    pts = (d && d.points) || [];
+  } catch (e) {
+    pts = [];
+  }
+  drawTrackCanvas('track', pts);
+}
+
+/* 单行程轨迹：points 来自 detail()，每项 [ts,spd,cur,alt,lat,lon,volt] */
+function drawTripTrack(pts) {
+  var P = [];
+  for (var i = 0; i < (pts || []).length; i++) {
+    var la = pts[i][4], lo = pts[i][5];
+    if (la && lo) P.push([la, lo]);
+  }
+  drawTrackCanvas('dtrack', P);
+}
+
+function drawTrackCanvas(id, pts) {
+  var cv = document.getElementById(id);
   var w = cv.clientWidth || 260, h = cv.clientHeight || 240;
   var dpr = window.devicePixelRatio || 1;
   cv.width = w * dpr;
@@ -983,15 +1042,6 @@ function drawTodayTrack() {
   ctx.fillText('W', cx - r + 8, cy + 4);
   ctx.fillText('E', cx + r - 8, cy + 4);
   ctx.textAlign = 'left';
-
-  var pts = [];
-  try {
-    /* 方法名必须和 Main.java 的 @JavascriptInterface 一致：tripTrack，不是 track */
-    var d = JSON.parse(dash.tripTrack(todayKey(), 400));
-    pts = (d && d.points) || [];
-  } catch (e) {
-    pts = [];
-  }
 
   if (pts.length < 2) {
     ctx.textAlign = 'center';
@@ -1087,11 +1137,11 @@ function showDetail(id) {
   s.appendChild(statBox('行车时长', Math.round(t.dur / 60), '分钟'));
   s.appendChild(statBox('小计里程', kmOf(t.odo), 'km'));
   s.appendChild(statBox('用电量', kwhOf(t.wh), 'kWh'));
-  s.appendChild(statBox('回收电量', kwhOf(t.regen || 0), 'kWh'));
   s.appendChild(statBox('平均能耗', kwh100(t.odo, t.wh), 'kWh/100km'));
   s.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
   s.appendChild(statBox('SOC', t.soc_a.toFixed(1) + '→' + t.soc_b.toFixed(1), '%'));
 
+  drawTripTrack(d.points || []);
   drawCharts(d.points || []);
 }
 
@@ -1114,20 +1164,18 @@ function showDayDetail(day) {
   sum.appendChild(statBox('行车时长', Math.round(d.dur / 60), '分钟'));
   sum.appendChild(statBox('小计里程', kmOf(d.odo), 'km'));
   sum.appendChild(statBox('用电量', kwhOf(d.wh), 'kWh'));
-  sum.appendChild(statBox('回收电量', kwhOf(d.regen || 0), 'kWh'));
   sum.appendChild(statBox('平均能耗', kwh100(d.odo, d.wh), 'kWh/100km'));
   sum.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
   sum.appendChild(statBox('行程段数', d.n, '段'));
 
+  drawTripTrack(d.points || []);
   drawCharts(d.points || []);
 }
 
 function drawCharts(pts) {
   drawChart('ch-spd', pts, 1, '#00e5ff', 1, 20, 60);
-  drawChart('ch-alt', pts, 3, '#ffb020', 1, 20, 40);
   drawChart('ch-cur', pts, 2, '#66d9a0', 1, 50, 100);
   setPeak('pk-spd', pts, 1, 1, 'km/h');
-  setPeak('pk-alt', pts, 3, 1, 'm');
   setPeak('pk-cur', pts, 2, 1, 'A');
 }
 

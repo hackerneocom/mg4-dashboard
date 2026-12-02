@@ -155,6 +155,9 @@ final class HttpFeed {
 
         if ("/".equals(path)) {
             sendAsset(s, "index.html", "text/html; charset=utf-8");
+        } else if ("/keys.txt".equals(path)) {
+            /* 字段分类表，手机端控制台按它分组显示；直接读 assets 里的同一份 */
+            sendAsset(s, "keys.txt", "text/plain; charset=utf-8");
         } else if ("/json".equals(path)) {
             String body = pick(src.json(), query);
             send(s, 200, "application/json; charset=utf-8", body == null ? "{}" : body);

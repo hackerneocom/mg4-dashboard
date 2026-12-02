@@ -201,6 +201,8 @@ def mock(slot, tick, speed=None, soc=None, desktop=True, aec=None):
         "mediaPlaying": True,
         "lat": round(g_lat, 6),
         "lon": round(g_lon, 6),
+        "gpsPerm": True,
+        "gpsFix": True,
         "gpsSpeed": round(g_spd, 1),
         # 每秒转 0.55°，罗盘会画出一圈螺旋
         "bearing": round((sim_t * 0.55) % 360, 1),
@@ -662,6 +664,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 body = INDEX % {"rows": '<div class="empty">assets/ 下没有 .html</div>'}
             self.send_text(body)
+            return
+
+        if path == "/json":
+            # 手机端控制台（index.html）直接 fetch('/json')
+            # 有 dev/mock.json 就用它（车机导出的真数据），否则用临时造的假数据
+            f = os.path.join(ROOT, "dev", "mock.json")
+            if os.path.isfile(f):
+                with open(f, encoding="utf-8") as fh:
+                    body = fh.read()
+            else:
+                body = json.dumps(mock("0", int(time.time())), ensure_ascii=False)
+            self.send_text(body, ctype="application/json; charset=utf-8")
             return
 
         if path == "/data":
