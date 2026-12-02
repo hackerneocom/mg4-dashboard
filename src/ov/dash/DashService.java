@@ -904,11 +904,20 @@ public class DashService extends Service {
             Log.e(TAG, "assets synced " + (old.isEmpty() ? "(new)" : old) + " -> " + cur);
         }
 
-        /* Download/ov.dash：目录不存在才建一份，已存在一个字节不碰 */
+        /* Download/ov.dash：目录不存在、或存在但里面一个 html 都没有，才复制一份。
+         * 不能只看目录存不存在 —— backupTrips() 每次启动都会往里写 trips.jsonl，
+         * 目录会被它先建出来，两个 html 就永远不会被复制（实测就卡在这个坑里）。
+         * 一旦目录里有 html 就一个字节不碰，用户怎么改都保留。 */
         File dlDir = new File(
                 android.os.Environment.getExternalStoragePublicDirectory(
                         android.os.Environment.DIRECTORY_DOWNLOADS), "ov.dash");
-        if (!dlDir.exists()) {
+        File[] dlHtml = dlDir.listFiles(new java.io.FilenameFilter() {
+            @Override
+            public boolean accept(File dir, String n) {
+                return n != null && n.endsWith(".html");
+            }
+        });
+        if (!dlDir.exists() || dlHtml == null || dlHtml.length == 0) {
             copyAsset("ui-main.html", new File(dlDir, "ui-main.html"));
             copyAsset("ui-cluster.html", new File(dlDir, "ui-cluster.html"));
         }
