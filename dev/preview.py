@@ -261,7 +261,7 @@ DASH_MOCK = """
   var cfg = {
     refresh: 1000,
     topCheckMs: 500,
-    http: { enabled: true, port: 8787 },
+    http: { enabled: true, port: 8090 },
     trip: { enabled: true, storage: "internal", retainDays: 90, flushSec: 30 },
     screens: [
       { display: 0, html: "ui-main.html", enabled: true, onlyOnDesktop: true,
@@ -277,9 +277,9 @@ DASH_MOCK = """
     var dur = 900 + (i * 137) % 2400;
     rows.push({
       id: i + 1, start: st, end: st + dur * 1000, dur: dur,
-      odo: 4000 + (i * 917) % 18000, wh: 900 + (i * 233) % 4200,
-      max: 900 + (i * 37) % 400, gain: (i * 13) % 90,
-      soc_a: 900 - i, soc_b: 860 - i, pts: dur
+      odo: 4.0 + (i * 0.917) % 18.0, aec: 7.5 + (i % 40) * 0.15,
+      wh: 900 + (i * 233) % 4200,
+      soc_a: 90.0 - i * 0.1, soc_b: 86.0 - i * 0.1
     });
   }
 
@@ -289,24 +289,28 @@ DASH_MOCK = """
       out.push({
         day: d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(),
         n: 3 + i % 4,
-        m: 18000 + i * 3200,
-        s: 3000 + i * 400,
-        wh: 3000 + i * 500,
-        mx: 1000 + i * 30
+        odo: 18.0 + i * 3.2,
+        dur: 3000 + i * 400,
+        wh: 3000 + i * 500
       });
       d.setDate(d.getDate() - 1);
     }
     return out;
   }
 
+  /* 和 TripStore.pointJson 一致：[ts, spd(km/h), cur(A), aec(kWh/100km), lat, lon, volt(V)] */
   function points(n) {
     var out = [], base = now - n * 5000;
     for (var i = 0; i < n; i++) {
+      var t = i / n * Math.PI * 2;
       out.push([
         base + i * 5000,
-        600 + Math.round(Math.sin(i / 9) * 250),
-        Math.round(Math.sin(i / 6) * 400),
-        120 + Math.round(Math.sin(i / 14) * 40)
+        Math.max(0, 60 + Math.sin(i / 9) * 25),
+        Math.sin(i / 6) * 40,
+        9.5 + Math.sin(i / 14) * 1.5,
+        Math.round((39.9 + Math.sin(t) * 0.02 + i * 0.00004) * 1e7),
+        Math.round((116.4 + Math.cos(t) * 0.03) * 1e7),
+        319.5
       ]);
     }
     return out;
@@ -357,7 +361,7 @@ DASH_MOCK = """
     },
     tripDay: function (day, step) {
       return JSON.stringify({
-        day: day, n: 4, odo: 42300, dur: 4320, wh: 6800, max: 1100, gain: 56,
+        day: day, n: 4, odo: 42.3, dur: 4320, wh: 6800,
         points: points(320)
       });
     },

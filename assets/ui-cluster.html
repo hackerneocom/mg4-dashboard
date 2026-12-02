@@ -17,104 +17,109 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
 #spd{position:absolute;left:0;top:50%;width:100%;text-align:center;margin-top:-54px;
   font-size:108px;font-weight:800;line-height:1;letter-spacing:-4px;color:#e6fbff;
   text-shadow:0 0 22px rgba(230,251,255,.6),0 0 70px rgba(230,251,255,.25)}
-#unit{position:absolute;left:0;top:50%;width:100%;text-align:center;margin-top:58px;
-  font-size:18px;letter-spacing:5px;text-indent:5px;color:rgba(230,251,255,.5)}
-#aec{position:absolute;left:0;top:50%;width:100%;text-align:center;margin-top:88px;
+#unit{position:absolute;left:0;top:50%;width:100%;text-align:center;margin-top:62px;
+  font-size:27px;letter-spacing:5px;text-indent:5px;color:rgba(230,251,255,.5)}
+#aec{position:absolute;left:0;top:50%;width:100%;text-align:center;margin-top:100px;
   line-height:1;font-size:0}
-#aec b{font-size:24px;font-weight:600;letter-spacing:0;color:#e6fbff}
-#aec i{font-style:normal;font-size:18px;letter-spacing:5px;
+#aec b{font-size:36px;font-weight:600;letter-spacing:0;color:#e6fbff}
+#aec i{font-style:normal;font-size:18px;letter-spacing:1.5px;
   color:rgba(230,251,255,.5);margin-left:8px}
-#cap{position:absolute;left:0;top:50%;width:100%;text-align:center;margin-top:-94px;
-  font-size:18px;letter-spacing:5px;text-indent:5px;color:rgba(230,251,255,.5)}
+#cap{position:absolute;left:0;top:50%;width:100%;text-align:center;margin-top:-106px;
+  font-size:27px;letter-spacing:5px;text-indent:5px;color:rgba(230,251,255,.5)}
 
 /* ---- 胎压俯视图 ---- */
-#tire{position:absolute;left:664px;top:215px;width:220px;height:230px}
-#tire .body{position:absolute;left:62px;top:52px;width:96px;height:126px;
-  border:1px solid rgba(34,211,238,.18);border-radius:6px;
+#tire{position:absolute;left:664px;top:157px;width:330px;height:345px}
+#tire .body{position:absolute;left:93px;top:78px;width:144px;height:189px;
+  border:1.5px solid rgba(34,211,238,.18);border-radius:9px;
   display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;
   -webkit-align-items:center;align-items:center;
   -webkit-justify-content:center;justify-content:center}
 /* 方向盘转角：数字 + 横向刻度，中间为回正位 */
-#tire .sticon{width:28px;height:28px;fill:none;
+#tire .sticon{width:42px;height:42px;fill:none;
   stroke:rgba(230,251,255,.5);stroke-width:1.6;
   stroke-linecap:round;stroke-linejoin:round}
-#tire .stang{margin-top:6px;font-size:24px;font-weight:600;line-height:1;
+#tire .stang{margin-top:9px;font-size:36px;font-weight:600;line-height:1;
   letter-spacing:-.5px;color:#e6fbff}
-#tire .stbar{position:relative;margin-top:10px;width:90px;height:8px;
+#tire .stbar{position:relative;margin-top:15px;width:135px;height:12px;
   background:rgba(34,211,238,.10);border-radius:4px;overflow:hidden}
 /* 零位：中心线，跟电流条的零线一个意思 */
-#tire .stbar .z{position:absolute;left:50%;top:0;width:1px;height:100%;z-index:2;
+#tire .stbar .z{position:absolute;left:50%;top:0;width:1.5px;height:100%;z-index:2;
   margin-left:-.5px;background:rgba(230,251,255,.5)}
 /* 参考刻痕：±90°/±180°，位置由 JS 按同一映射算 */
-#tire .stbar .tk{position:absolute;top:1px;width:1px;height:6px;z-index:3;
+#tire .stbar .tk{position:absolute;top:1.5px;width:1.5px;height:9px;z-index:3;
   margin-left:-.5px;background:rgba(230,251,255,.26)}
 /* 填充：从中心向左右延伸。右打青，左打琥珀 */
 #tire .stbar i{position:absolute;top:0;left:50%;width:0;height:100%;z-index:1;
   border-radius:4px;background:#22d3ee;
   transition:width .18s ease,left .18s ease,background .25s linear,box-shadow .25s linear}
-#tire .wheel{position:absolute;width:60px;height:62px;border-radius:8px;
-  background:rgba(34,211,238,.07);border:1px solid rgba(34,211,238,.28);
+#tire .wheel{position:absolute;width:90px;height:93px;border-radius:12px;
+  background:rgba(34,211,238,.07);border:1.5px solid rgba(34,211,238,.28);
   display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;
   -webkit-align-items:center;align-items:center;
   -webkit-justify-content:space-between;justify-content:space-between;
-  padding:11px 0 6px;transition:border-color .3s,background .3s}
+  padding:17px 0 9px;transition:border-color .3s,background .3s}
 #tire .wheel.fl{left:0;top:0}
 #tire .wheel.fr{right:0;top:0}
 #tire .wheel.rl{left:0;bottom:0}
 #tire .wheel.rr{right:0;bottom:0}
-#tire .wheel b{font-size:24px;font-weight:600;line-height:1;letter-spacing:-.5px;
+#tire .wheel b{font-size:36px;font-weight:600;line-height:1;letter-spacing:-.5px;
   color:#e6fbff}
 #tire .wheel span{display:-webkit-flex;display:flex;width:100%;
   -webkit-justify-content:space-between;justify-content:space-between;
   -webkit-align-items:baseline;align-items:baseline;
-  padding:0 7px;box-sizing:border-box;
-  font-size:14px;line-height:1;letter-spacing:1.2px;
+  padding:0 10px;box-sizing:border-box;
+  font-size:21px;line-height:1;letter-spacing:1.2px;
   color:rgba(230,251,255,.45)}
-#tire .wheel span i{font-style:normal;font-size:11px;letter-spacing:0;
+#tire .wheel span i{font-style:normal;font-size:17px;letter-spacing:0;
   color:rgba(230,251,255,.26)}
 #tire .wheel.bad{border-color:rgba(251,113,133,.75);background:rgba(251,113,133,.10)}
 #tire .wheel.warn{border-color:rgba(251,191,36,.7);background:rgba(251,191,36,.08)}
 
 /* ---- 电流竖条：零线在 25% 处，向上=放电，向下=回收 ---- */
-#amp{position:absolute;left:1032px;top:210px;width:72px;text-align:center}
-#amp .track{position:relative;width:12px;height:250px;margin:0 auto;
-  background:rgba(34,211,238,.10);border-radius:5px;overflow:hidden}
+#amp{position:absolute;left:1026px;top:180px;width:96px;text-align:center}
+#amp .track{position:relative;width:18px;height:300px;margin:0 auto;
+  background:rgba(34,211,238,.10);border-radius:8px;overflow:hidden}
 #amp .track i{position:absolute;left:0;bottom:25%;width:100%;height:0;
-  border-radius:3px;box-shadow:0 0 10px rgba(34,211,238,.7);
+  border-radius:5px;box-shadow:0 0 10px rgba(34,211,238,.7);
   transition:height .35s ease,bottom .35s ease}
 /* 零线：上方 0~200A 放电，下方 0~60A 回收 */
 #amp .track .zero{position:absolute;left:0;bottom:25%;width:100%;height:1px;
   background:rgba(230,251,255,.45)}
-#amp .val{margin-top:10px;font-size:24px;font-weight:600;letter-spacing:-.3px;
+#amp .val{margin-top:15px;font-size:36px;font-weight:600;letter-spacing:-.3px;
   color:#e6fbff;white-space:nowrap}
-#amp .val small{font-size:16px;font-weight:400;color:rgba(230,251,255,.45);margin-left:2px}
+#amp .val small{font-size:24px;font-weight:400;color:rgba(230,251,255,.45);margin-left:2px}
 
 /* ---- 底部：多媒体，居中 ---- */
-#foot{position:absolute;left:60px;top:566px;width:1020px;height:46px;
-  border-top:1px solid rgba(34,211,238,.16);
+#foot{position:absolute;left:60px;top:546px;width:1020px;height:69px;
+  border-top:1.5px solid rgba(34,211,238,.16);
   display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;
   -webkit-justify-content:center;justify-content:center}
-#foot .mp{font-size:18px;color:rgba(230,251,255,.7);margin-right:14px}
-#foot .mt{font-size:22px;font-weight:700;letter-spacing:0;color:#e6fbff;
-  max-width:640px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#foot .ma{font-size:17px;color:rgba(230,251,255,.5);margin-left:14px;white-space:nowrap}
+#foot .mp{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;
+  -webkit-justify-content:center;justify-content:center;
+  width:26px;height:26px;margin-right:14px;color:rgba(230,251,255,.7);
+  transition:opacity .25s linear}
+#foot .mp svg{width:26px;height:26px;display:block}
+#foot .mt{font-size:33px;font-weight:700;letter-spacing:0;color:#e6fbff;
+  transition:opacity .25s linear;
+  max-width:920px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#foot .ma{font-size:26px;color:rgba(230,251,255,.5);margin-left:21px;white-space:nowrap}
 
 /* ---- 海拔 / 室外温度：图标 + 数值，无标签 ---- */
-.mini{position:absolute;width:126px;height:46px;border-radius:8px;
-  background:rgba(2,6,12,.82);border:1px solid rgba(34,211,238,.16);
+.mini{position:absolute;width:180px;height:64px;border-radius:12px;
+  background:rgba(2,6,12,.82);border:1.5px solid rgba(34,211,238,.16);
   display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;
   -webkit-justify-content:center;justify-content:center}
-.mini svg{width:18px;height:18px;margin-right:8px;fill:none;
-  stroke:rgba(230,251,255,.55);stroke-width:1.7;
+.mini svg{width:40px;height:40px;margin-right:12px;fill:none;
+  stroke:rgba(230,251,255,.55);stroke-width:1.5;
   stroke-linecap:round;stroke-linejoin:round}
-.mini b{font-size:24px;font-weight:600;line-height:1;color:#e6fbff}
+.mini b{font-size:36px;font-weight:600;line-height:1;color:#e6fbff}
 #m-alt{left:18px;top:70px}
 #m-out{right:18px;top:70px}
 
 /* ---- 四角装饰 ---- */
-.corner{position:absolute;width:26px;height:26px;border:1px solid rgba(34,211,238,.3)}
-#c2{left:52px;top:614px;border-right:0;border-top:0}
-#c4{left:1080px;top:614px;border-left:0;border-top:0}
+.corner{position:absolute;width:39px;height:39px;border:1.5px solid rgba(34,211,238,.3)}
+#c2{left:52px;top:590px;border-right:0;border-top:0}
+#c4{left:1048px;top:590px;border-left:0;border-top:0}
 </style></head>
 <body>
 <canvas id="fx"></canvas>
@@ -159,7 +164,12 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
   </div>
 
   <div id="foot">
-    <span class="mp" id="mplay">♪</span>
+    <span class="mp" id="mplay">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 17V4l7 1.8"/><circle cx="9" cy="17" r="3"/>
+      </svg>
+    </span>
     <span class="mt" id="mtitle">--</span>
     <span class="ma" id="martist"></span>
   </div>
@@ -213,8 +223,8 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
   var altEl = document.getElementById('alt');
   var inEl = document.getElementById('intemp');
   var mTitle = document.getElementById('mtitle');
-  var mArtist = document.getElementById('martist');
   var mPlay = document.getElementById('mplay');
+  var mArtist = document.getElementById('martist');
   var stEl = document.getElementById('stang');
   var stFill = document.getElementById('stfill');
   var stIcon = document.getElementById('sticon');
@@ -409,7 +419,8 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
     /* 多媒体：标题居中，艺术家跟在后面，播放中音符亮、暂停变暗 */
     mTitle.textContent = d.mediaTitle || '--';
     mArtist.textContent = d.mediaArtist || '';
-    mPlay.style.opacity = d.mediaPlaying ? 1 : 0.3;
+    mTitle.style.opacity = d.mediaPlaying ? 1 : 0.45;
+    mPlay.style.opacity = d.mediaPlaying ? 1 : 0.35;
   };
 })();
 </script>
