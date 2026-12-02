@@ -28,6 +28,10 @@ import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -559,7 +563,8 @@ public class DashService extends Service {
     private void reloadAll() {
         cfg = Config.load(cfgFile);
         Log.e(TAG, "reload config: refresh=" + cfg.refresh + " screens=" + cfg.screens.size());
-        copyMissingAssets();
+        /* 页面已在 onCreate 同步过，这里不再 copyMissingAssets()：
+         * 88KB 的写会触发 FileObserver 再 loadScreen 一次，纯属浪费。 */
         buildScreens();
         startHttp();
         startTripStore();
@@ -852,19 +857,87 @@ public class DashService extends Service {
         Log.e(TAG, "migrated " + n + " files -> " + to);
     }
 
+    /**
+     * 启动时把 APK 里的页面同步到 media，config.json 不动。
+     *
+     * 复制是幂等的，所以不做版本判断 —— 每次启动都覆盖，media 下的页面
+     * 永远跟 APK 一致（以前用 "不存在才复制"，导致升级 APK 后车机还在跑
+     * 半个月前的旧页面，改了什么新功能都看不到）。
+     *
+     * Download/ov.dash/ 只在目录不存在时创建一份，当作用户改页面的起点；
+     * 一旦存在就一个字节不碰，用户在里面怎么改都保留。
+     */
     private void copyMissingAssets() {
-        for (Config.Screen s : cfg.screens) {
-            if (s.html != null && s.html.startsWith("/")) {
-                continue;                 // 外部绝对路径，assets 里没有
-            }
-            File f = new File(baseDir, s.html);
-            if (!f.exists()) {
-                copyAsset(s.html, f);
+        /* 用 .asset-ver 记上次同步的版本名。assets 里的 html/txt 被 aapt2
+         * 压成 Defl:N，拿不到 fd 也数不了长度，只能靠版本号判断。
+         * 版本一致就跳过；不一致（含首次安装、文件缺失）则全部重刷一遍。 */
+        String cur = verName();
+        File stamp = new File(baseDir, ".asset-ver");
+        String old = "";
+        if (stamp.exists()) {
+            BufferedReader r = null;
+            try {
+                r = new BufferedReader(new InputStreamReader(
+                        new FileInputStream(stamp), "UTF-8"));
+                String line = r.readLine();
+                if (line != null) {
+                    old = line.trim();
+                }
+            } catch (Throwable ignore) {
+                // 读不到就当没同步过
+            } finally {
+                if (r != null) {
+                    try {
+                        r.close();
+                    } catch (Throwable ignore) {
+                        // ignore
+                    }
+                }
             }
         }
-        File kf = new File(baseDir, "keys.txt");
-        if (!kf.exists()) {
-            copyAsset("keys.txt", kf);
+
+        if (!cur.equals(old)) {
+            copyAsset("ui-main.html", new File(baseDir, "ui-main.html"));
+            copyAsset("ui-cluster.html", new File(baseDir, "ui-cluster.html"));
+            copyAsset("keys.txt", new File(baseDir, "keys.txt"));
+            writeStamp(stamp, cur);
+            Log.e(TAG, "assets synced " + (old.isEmpty() ? "(new)" : old) + " -> " + cur);
+        }
+
+        /* Download/ov.dash：目录不存在才建一份，已存在一个字节不碰 */
+        File dlDir = new File(
+                android.os.Environment.getExternalStoragePublicDirectory(
+                        android.os.Environment.DIRECTORY_DOWNLOADS), "ov.dash");
+        if (!dlDir.exists()) {
+            copyAsset("ui-main.html", new File(dlDir, "ui-main.html"));
+            copyAsset("ui-cluster.html", new File(dlDir, "ui-cluster.html"));
+        }
+    }
+
+    /** 当前 APK 的版本名，当作 assets 的同步标记。 */
+    private String verName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "unknown";
+        }
+    }
+
+    private void writeStamp(File f, String ver) {
+        FileOutputStream fos = null;
+        try {
+            fos = new FileOutputStream(f);
+            fos.write((ver + "\n").getBytes("UTF-8"));
+        } catch (Throwable t) {
+            Log.e(TAG, "write .asset-ver fail: " + t);
+        } finally {
+            if (fos != null) {
+                try {
+                    fos.close();
+                } catch (Throwable ignore) {
+                    // ignore
+                }
+            }
         }
     }
 
