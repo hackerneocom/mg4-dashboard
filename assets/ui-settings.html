@@ -855,11 +855,10 @@ function fmtDur(sec) {
 }
 
 function fmtKm(km) { return km.toFixed(1) + ' km'; }
-function fmtKwh(wh) { return (wh / 1000).toFixed(1) + ' kWh'; }
 
-/* odo 现在存的是原始 km（不再是米），wh 仍是 Wh */
+/* odo 存的是原始 km，wh 是 Wh，且 wh 可能为 null（AEC 算不出来时） */
 function kwh100(odoKm, wh) {
-  if (!odoKm || odoKm < 0.05) return '—';
+  if (wh == null || !odoKm || odoKm < 0.05) return '—';
   return (wh / 1000 / odoKm * 100).toFixed(1);
 }
 
@@ -873,7 +872,7 @@ function statBox(label, value, unit) {
 }
 
 function kmOf(km) { return km.toFixed(1); }
-function kwhOf(wh) { return (wh / 1000).toFixed(1); }
+function kwhOf(wh) { return wh == null ? '—' : (wh / 1000).toFixed(1); }
 
 function todayKey() {
   var d = new Date();
@@ -897,15 +896,15 @@ function loadTrips() {
   document.getElementById('trip-today-date').textContent =
     d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
 
-  var av = row ? avgKmh(row.m, row.s) : '—';
-  sum.appendChild(statBox('累计里程', row ? kmOf(row.m) : '0.0', 'km'));
-  sum.appendChild(statBox('行车时长', row ? Math.round(row.s / 60) : '0', '分钟'));
+  var av = row ? avgKmh(row.odo, row.dur) : '—';
+  /* 和「点开某天」的详情卡片保持同一组项目、同一个顺序 */
+  sum.appendChild(statBox('行车时长', row ? Math.round(row.dur / 60) : '0', '分钟'));
+  sum.appendChild(statBox('小计里程', row ? kmOf(row.odo) : '0.0', 'km'));
   sum.appendChild(statBox('用电量', row ? kwhOf(row.wh) : '0.0', 'kWh'));
-  sum.appendChild(statBox('平均能耗', row ? kwh100(row.m, row.wh) : '—',
+  sum.appendChild(statBox('平均能耗', row ? kwh100(row.odo, row.wh) : '—',
     row ? 'kWh/100km' : ''));
   sum.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
-  sum.appendChild(statBox('最高时速', row ? row.mx.toFixed(0) : '—',
-    row ? 'km/h' : ''));
+  sum.appendChild(statBox('行程段数', row ? row.n : '0', '段'));
 
   drawTodayTrack();
 
@@ -966,11 +965,11 @@ function loadTripDay(st) {
     var row = el('tr', 'row-t');
     row.appendChild(el('td', null, s.substring(0, 4) + '-' + s.substring(4, 6) + '-' + s.substring(6, 8)));
     row.appendChild(el('td', 'num', x.n + ' 段'));
-    row.appendChild(el('td', 'num', kmOf(x.m) + ' km'));
-    row.appendChild(el('td', 'num', fmtDur(x.s)));
-    row.appendChild(el('td', 'num', avgKmhText(x.m, x.s)));
+    row.appendChild(el('td', 'num', kmOf(x.odo) + ' km'));
+    row.appendChild(el('td', 'num', fmtDur(x.dur)));
+    row.appendChild(el('td', 'num', avgKmhText(x.odo, x.dur)));
     row.appendChild(el('td', 'num', kwhOf(x.wh) + ' kWh'));
-    row.appendChild(el('td', 'num', kwh100(x.m, x.wh)));
+    row.appendChild(el('td', 'num', kwh100(x.odo, x.wh)));
     row.onclick = function () { showDayDetail(x.day); };
     t.appendChild(row);
   });

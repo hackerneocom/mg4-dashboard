@@ -676,6 +676,7 @@ public class DashService extends Service {
         }
         TripStore ts = new TripStore();
         ts.setFlushSec(cfg.tripFlushSec);
+        ts.setGear((int) cfg.gearD, (int) cfg.gearP);
         if (ts.open(f)) {
             ts.trim(cfg.tripRetainDays);
             tripStore = ts;
@@ -697,6 +698,10 @@ public class DashService extends Service {
     }
 
     /** 每秒喂一次行程库：判档位、记点。只在行程中记。 */
+    /**
+     * 每秒跑一次。阀值事件只有两个：档位变了 → 写 seg + 建/更新 trip。
+     * 其余时间只往 point 表添一个点，不查表、不算账。
+     */
     private void feedTrip() {
         TripStore ts = tripStore;
         JSONObject o = lastObj;
@@ -705,89 +710,39 @@ public class DashService extends Service {
         }
         long now = System.currentTimeMillis();
         int gear = o.optInt("GEAR", -999);
+
+        /* 里程只用小计里程 TRIP1（0.1km 分辨率）。它无效时宁可不记，也不退回 ODO：
+         * ODO 是 1km 分辨率，两者混用会让同一个字段量纲不一致。 */
+        double t1raw = o.optDouble("IPK_TRIPMETER_TRIP1", Double.NaN);
+        if (Double.isNaN(t1raw) || t1raw < 0) {
+            return;                                   /* 里程不可用，这一秒不记 */
+        }
+        /* 入库全部 ×1000：米 / Wh每百公里 / 0.001% */
+        int trip1 = toInt(t1raw * 1000);
+        int aec = toInt(o.optDouble("IPK_AVERAGE_PC_AEC1", 0) * 1000);   /* Wh/100km */
+        int soc = toInt(o.optDouble("BMS_SOC_PERCENT", 0) * 1000);       /* 0.001% */
+
+        /* 档位变化：任何档都写 seg（含 R/N）；trip 逻辑在 TripStore 里只认 P/D */
         if (gear != lastGear) {
             Log.e(TAG, "gear " + lastGear + " -> " + gear);
             lastGear = gear;
+            ts.onGear(gear, now, trip1, aec, soc,
+                    toInt(o.optDouble("ODO_DISP", 0) * 1000));           /* 米 */
         }
 
-        /* 里程只用小计里程 TRIP1（0.1km 分辨率）。以前 TRIP1 无效时退回 ODO_DISP，
-         * 但 ODO 是 1km 分辨率，和 TRIP1 混用会让 odo_a/odo_b 量纲不一致
-         * （实测出过 odo_a=12069000、odo_b=0 的脏数据，把当天里程统计成负数）。 */
-        double odo = o.optDouble("IPK_TRIPMETER_TRIP1", Double.NaN);   /* km */
-        if (Double.isNaN(odo) || odo < 0) {
-            return;                                   /* 里程不可用，这一秒不记 */
+        /* 只在 D 档记点：P 档车不动，记了也是重复坐标 */
+        if (gear == cfg.gearD) {
+            ts.addPoint(now,
+                    toInt(o.optDouble("lat", 0) * 1e7),              /* 1e-7 度 */
+                    toInt(o.optDouble("lon", 0) * 1e7),
+                    toInt(o.optDouble("SPEED", 0) * 1000),           /* m/h */
+                    soc,                                              /* 0.001% */
+                    aec,                                              /* Wh/100km */
+                    toInt(o.optDouble("BMS_DISP_PACK_CURRENT_ORG", 0) * 1000),  /* mA */
+                    toInt(o.optDouble("BMS_DISP_PACK_VOL_ORG", 0) * 1000));     /* mV */
         }
-        double kwh = o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0);      /* kWh */
-        double regen = o.optDouble("BMS_REGEN_AFT_CHRG", 0);           /* kWh */
-        /* 平均电耗（车机自己算的）：2.7km 的行程用上面那个整数 kWh 信号
-         * 从头到尾都是 4，差值恒 0，只能靠 AEC×里程 反推本段用电。 */
-        double aec = o.optDouble("IPK_AVERAGE_PC_AEC1", 0);            /* kWh/100km */
-        double soc = o.optDouble("BMS_SOC_PERCENT", 0);                /* % */
-        /* 全量信号快照，只在行程开始/结束各存一次，不参与计算 */
-        String sig = sigJson(o);
-
-        if (gear == cfg.gearD && !ts.tripOpen()) {
-            ts.startTrip(now, odo, kwh, soc, aec, sig);
-        } else if (gear == cfg.gearP && ts.tripOpen()) {
-            ts.endTrip(now, odo, kwh, soc, regen, aec, sig, cfg.tripMinDur, cfg.tripMinOdo);
-            return;
-        }
-        if (!ts.tripOpen()) {
-            return;                                   /* 不在行程中不记点 */
-        }
-        ts.addPoint(now,
-                toInt(o.optDouble("lat", 0) * 1e7),            /* 1e-7 度，整数 */
-                toInt(o.optDouble("lon", 0) * 1e7),
-                o.optDouble("alt", -9999),                     /* 米，-9999=无 */
-                o.optDouble("SPEED", 0),                       /* km/h */
-                o.optDouble("BMS_DISP_PACK_CURRENT_ORG", 0),   /* A */
-                soc,                                            /* % */
-                o.optDouble("BMS_DISP_PACK_VOL_ORG", 0),       /* V */
-                aec,                                            /* kWh/100km */
-                o.optDouble("BMS_TOTAL_CONSMP_AFT_START", 0),  /* kWh */
-                o.optDouble("BMS_REGEN_AFT_START", 0),         /* kWh */
-                o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0));  /* kWh */
     }
 
-    /**
-     * 行程开始/结束时的全量信号快照，只记录不参与计算。
-     * 目的：事后比对到底哪个信号能算准电耗 —— AEC×里程 / SOC×容量 / 累计电耗差值。
-     * 全部存原始 float，不做任何缩放。
-     */
-    private static String sigJson(JSONObject o) {
-        JSONObject j = new JSONObject();
-        sig(j, "aec1", o, "IPK_AVERAGE_PC_AEC1");
-        sig(j, "aec2", o, "IPK_AVERAGE_PC_AEC2");
-        sig(j, "t1", o, "IPK_TRIPMETER_TRIP1");
-        sig(j, "t2", o, "IPK_TRIPMETER_TRIP2");
-        sig(j, "odo", o, "ODO_DISP");
-        sig(j, "soc", o, "BMS_SOC_PERCENT");
-        sig(j, "socK", o, "BMS_SOC_KWH");
-        sig(j, "kwhC", o, "BMS_TOTAL_CONSMP_AFT_CHRG");
-        sig(j, "kwhS", o, "BMS_TOTAL_CONSMP_AFT_START");
-        sig(j, "regC", o, "BMS_REGEN_AFT_CHRG");
-        sig(j, "regS", o, "BMS_REGEN_AFT_START");
-        sig(j, "accC", o, "BMS_ACC_CONSMP_AFT_CHRG");
-        sig(j, "accS", o, "BMS_ACC_CONSMP_AFT_START");
-        sig(j, "hvacC", o, "BMS_HVAC_CONSMP_AFT_CHRG");
-        sig(j, "hvacS", o, "BMS_HVAC_CONSMP_AFT_START");
-        sig(j, "volt", o, "BMS_DISP_PACK_VOL_ORG");
-        sig(j, "cur", o, "BMS_DISP_PACK_CURRENT_ORG");
-        sig(j, "range", o, "RANGE");
-        return j.toString();
-    }
-
-    private static void sig(JSONObject j, String k, JSONObject o, String src) {
-        double d = o.optDouble(src, Double.NaN);
-        if (Double.isNaN(d) || Double.isInfinite(d)) {
-            return;
-        }
-        try {
-            j.put(k, (float) d);      /* 降回 float，JSON 里就是干净的 90.9 而不是 90.9000015 */
-        } catch (Throwable ignore) {
-            // JSON 写入失败不影响采集
-        }
-    }
 
     private static int toInt(double d) {
         if (Double.isNaN(d) || Double.isInfinite(d)) {

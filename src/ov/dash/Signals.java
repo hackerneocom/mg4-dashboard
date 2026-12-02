@@ -271,10 +271,10 @@ final class Signals {
                 if (Float.isNaN(fv) || Float.isInfinite(fv)) {
                     continue;                    /* 非数值当无数据，别让 NaN 把 put 抛异常 */
                 }
-                /* 不 round：Float.toString 本身就是最短可往返表示，
-                 * 319.3 不会变成 319.29999，12069.3 也不会变成 12069.2998。
-                 * 以前统一 round 到 2 位，0.003 这种直接变 0，而且看不出来。 */
-                o.put(extraKeys[i], fv);
+                /* 一定要 Float.valueOf() 装箱：JSONObject 没有 put(String,float) 重载，
+                 * 直接传 float 会被拓宽成 double 去匹配 put(String,double)，
+                 * 存进去是 Double，输出就变成 88.9000015258789 了。 */
+                o.put(extraKeys[i], Float.valueOf(fv));
             } catch (Throwable ignore) {
                 // 单个字段失败不影响其他
             }
@@ -412,9 +412,9 @@ final class Signals {
             return;
         }
         try {
-            /* extras 里是 double，直接 put 会带出 5.599999904632568 这种尾巴，
-             * 先降成 float，Float.toString 就能给回干净的 5.6 */
-            o.put(key, f);
+            /* 同上：必须装箱成 Float，否则会被拓宽成 double 再序列化，
+             * hdop 又变回 5.599999904632568 */
+            o.put(key, Float.valueOf(f));
         } catch (Throwable ignore) {
             // 单个字段失败不影响其他
         }

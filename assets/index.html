@@ -162,11 +162,13 @@
    ============================================================ */
 var NAMES = {bms:'电池', vehicleCommon:'通用', ads:'智驾', hvac:'空调', light:'灯光',
              seat:'座椅', doorlock:'门锁', window:'车窗', hud:'HUD', brake:'制动',
-             steering:'转向', rearmirror:'后视镜', gps:'定位', sys:'系统'};
+             steering:'转向', rearmirror:'后视镜', gps:'定位', media:'媒体', sys:'系统'};
 var ORDER = ['bms','vehicleCommon','ads','hvac','light','seat','doorlock',
-             'window','hud','brake','steering','rearmirror','gps','sys'];
+             'window','hud','brake','steering','rearmirror','gps','media','sys'];
 var EXTRA = {
   gps: ['lat','lon','alt','gpsSpeed','bearing','hAcc','vAcc','sats','cn0','hdop','gpsAge','gpsStatus'],
+  /* 媒体字段不在 keys.txt 里（那不是车机信号，是 MediaCenter/MediaSession 拿的） */
+  media: ['mediaTitle','mediaArtist','mediaAlbum','mediaSource','mediaPlaying'],
   sys: ['_ts','_tick','onDesktop','fgApp']
 };
 
