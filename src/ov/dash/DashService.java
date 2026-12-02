@@ -710,18 +710,19 @@ public class DashService extends Service {
             lastGear = gear;
         }
 
-        /* 里程优先用小计里程 TRIP1（0.1km 分辨率），没有就退回 ODO（1km） */
-        double trip1 = o.optDouble("IPK_TRIPMETER_TRIP1", Double.NaN);
-        int odo = Double.isNaN(trip1) || trip1 <= 0
-                ? toInt(o.optDouble("ODO_DISP", 0) * 1000)
-                : toInt(trip1 * 1000);                            /* 米 */
-        /* 电耗用「自上次充电以来」的累计值，差值即本段用电 */
-        int kwh = toInt(o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0) * 1000);  /* Wh */
-        int regen = toInt(o.optDouble("BMS_REGEN_AFT_CHRG", 0) * 1000);       /* Wh */
-        /* 平均电耗（车机自己算的，1 位小数）：2.7km 的行程用上面那个整数 kWh 信号
+        /* 里程只用小计里程 TRIP1（0.1km 分辨率）。以前 TRIP1 无效时退回 ODO_DISP，
+         * 但 ODO 是 1km 分辨率，和 TRIP1 混用会让 odo_a/odo_b 量纲不一致
+         * （实测出过 odo_a=12069000、odo_b=0 的脏数据，把当天里程统计成负数）。 */
+        double odo = o.optDouble("IPK_TRIPMETER_TRIP1", Double.NaN);   /* km */
+        if (Double.isNaN(odo) || odo < 0) {
+            return;                                   /* 里程不可用，这一秒不记 */
+        }
+        double kwh = o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0);      /* kWh */
+        double regen = o.optDouble("BMS_REGEN_AFT_CHRG", 0);           /* kWh */
+        /* 平均电耗（车机自己算的）：2.7km 的行程用上面那个整数 kWh 信号
          * 从头到尾都是 4，差值恒 0，只能靠 AEC×里程 反推本段用电。 */
-        int aec = toInt(o.optDouble("IPK_AVERAGE_PC_AEC1", 0) * 100);         /* 0.01 kWh/100km */
-        int soc = toInt(o.optDouble("BMS_SOC_PERCENT", 0) * 10);
+        double aec = o.optDouble("IPK_AVERAGE_PC_AEC1", 0);            /* kWh/100km */
+        double soc = o.optDouble("BMS_SOC_PERCENT", 0);                /* % */
         /* 全量信号快照，只在行程开始/结束各存一次，不参与计算 */
         String sig = sigJson(o);
 
@@ -735,49 +736,54 @@ public class DashService extends Service {
             return;                                   /* 不在行程中不记点 */
         }
         ts.addPoint(now,
-                toInt(o.optDouble("lat", 0) * 1e7),
+                toInt(o.optDouble("lat", 0) * 1e7),            /* 1e-7 度，整数 */
                 toInt(o.optDouble("lon", 0) * 1e7),
-                toInt(o.optDouble("alt", -9999)),
-                toInt(o.optDouble("SPEED", 0) * 10),
-                toInt(o.optDouble("BMS_DISP_PACK_CURRENT_ORG", 0) * 10),
-                soc,
-                toInt(o.optDouble("BMS_DISP_PACK_VOL_ORG", 0) * 10),        /* 0.1V */
-                aec,
-                toInt(o.optDouble("BMS_TOTAL_CONSMP_AFT_START", 0) * 100),  /* 0.01kWh */
-                toInt(o.optDouble("BMS_REGEN_AFT_START", 0) * 100),
-                toInt(o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0) * 100));
+                o.optDouble("alt", -9999),                     /* 米，-9999=无 */
+                o.optDouble("SPEED", 0),                       /* km/h */
+                o.optDouble("BMS_DISP_PACK_CURRENT_ORG", 0),   /* A */
+                soc,                                            /* % */
+                o.optDouble("BMS_DISP_PACK_VOL_ORG", 0),       /* V */
+                aec,                                            /* kWh/100km */
+                o.optDouble("BMS_TOTAL_CONSMP_AFT_START", 0),  /* kWh */
+                o.optDouble("BMS_REGEN_AFT_START", 0),         /* kWh */
+                o.optDouble("BMS_TOTAL_CONSMP_AFT_CHRG", 0));  /* kWh */
     }
 
     /**
      * 行程开始/结束时的全量信号快照，只记录不参与计算。
      * 目的：事后比对到底哪个信号能算准电耗 —— AEC×里程 / SOC×容量 / 累计电耗差值。
+     * 全部存原始 float，不做任何缩放。
      */
     private static String sigJson(JSONObject o) {
         JSONObject j = new JSONObject();
-        sig(j, "aec1", o, "IPK_AVERAGE_PC_AEC1", 100);
-        sig(j, "aec2", o, "IPK_AVERAGE_PC_AEC2", 100);
-        sig(j, "t1", o, "IPK_TRIPMETER_TRIP1", 1000);
-        sig(j, "t2", o, "IPK_TRIPMETER_TRIP2", 1000);
-        sig(j, "odo", o, "ODO_DISP", 1000);
-        sig(j, "soc", o, "BMS_SOC_PERCENT", 10);
-        sig(j, "socK", o, "BMS_SOC_KWH", 100);
-        sig(j, "kwhC", o, "BMS_TOTAL_CONSMP_AFT_CHRG", 100);
-        sig(j, "kwhS", o, "BMS_TOTAL_CONSMP_AFT_START", 100);
-        sig(j, "regC", o, "BMS_REGEN_AFT_CHRG", 100);
-        sig(j, "regS", o, "BMS_REGEN_AFT_START", 100);
-        sig(j, "accC", o, "BMS_ACC_CONSMP_AFT_CHRG", 100);
-        sig(j, "accS", o, "BMS_ACC_CONSMP_AFT_START", 100);
-        sig(j, "hvacC", o, "BMS_HVAC_CONSMP_AFT_CHRG", 100);
-        sig(j, "hvacS", o, "BMS_HVAC_CONSMP_AFT_START", 100);
-        sig(j, "volt", o, "BMS_DISP_PACK_VOL_ORG", 10);
-        sig(j, "cur", o, "BMS_DISP_PACK_CURRENT_ORG", 10);
-        sig(j, "range", o, "RANGE", 1);
+        sig(j, "aec1", o, "IPK_AVERAGE_PC_AEC1");
+        sig(j, "aec2", o, "IPK_AVERAGE_PC_AEC2");
+        sig(j, "t1", o, "IPK_TRIPMETER_TRIP1");
+        sig(j, "t2", o, "IPK_TRIPMETER_TRIP2");
+        sig(j, "odo", o, "ODO_DISP");
+        sig(j, "soc", o, "BMS_SOC_PERCENT");
+        sig(j, "socK", o, "BMS_SOC_KWH");
+        sig(j, "kwhC", o, "BMS_TOTAL_CONSMP_AFT_CHRG");
+        sig(j, "kwhS", o, "BMS_TOTAL_CONSMP_AFT_START");
+        sig(j, "regC", o, "BMS_REGEN_AFT_CHRG");
+        sig(j, "regS", o, "BMS_REGEN_AFT_START");
+        sig(j, "accC", o, "BMS_ACC_CONSMP_AFT_CHRG");
+        sig(j, "accS", o, "BMS_ACC_CONSMP_AFT_START");
+        sig(j, "hvacC", o, "BMS_HVAC_CONSMP_AFT_CHRG");
+        sig(j, "hvacS", o, "BMS_HVAC_CONSMP_AFT_START");
+        sig(j, "volt", o, "BMS_DISP_PACK_VOL_ORG");
+        sig(j, "cur", o, "BMS_DISP_PACK_CURRENT_ORG");
+        sig(j, "range", o, "RANGE");
         return j.toString();
     }
 
-    private static void sig(JSONObject j, String k, JSONObject o, String src, int scale) {
+    private static void sig(JSONObject j, String k, JSONObject o, String src) {
+        double d = o.optDouble(src, Double.NaN);
+        if (Double.isNaN(d) || Double.isInfinite(d)) {
+            return;
+        }
         try {
-            j.put(k, toInt(o.optDouble(src, 0) * scale));
+            j.put(k, (float) d);      /* 降回 float，JSON 里就是干净的 90.9 而不是 90.9000015 */
         } catch (Throwable ignore) {
             // JSON 写入失败不影响采集
         }

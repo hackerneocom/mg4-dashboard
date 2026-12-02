@@ -19,28 +19,32 @@ import java.util.List;
  * 写入策略：点先进内存缓冲，每 flushSec 秒批量提交一次；挂 P 档立即 flush。
  * point 只 INSERT（外加按天滚动 DELETE）；trip 挂 D 时 INSERT、挂 P 时一次 UPDATE。
  *
- * 所有列都用 INTEGER：坐标 ×1e7、速度/电流/SOC ×10、里程用米、电量用 Wh。
- * 这样一行 30 字节左右，1Hz 记 90 天也就 30MB。
+ * 所有列都用原始单位（不做任何缩放）：坐标 ×1e7 存整数（1e-7 度 ≈ 1.1cm，
+ * 再细没意义），时间存毫秒，其余车机信号一律存 REAL 的原始 float。
+ * 之前用 ×10/×100 把浮点转整数是为了省空间，但倍数没依据，
+ * 既会出现“10mV 算啥单位”这种问题，又会在 ×10 时静默丢精度。
+ * 先全部存原始值，跑够数据再回来决定哪些列值得量化、量化成什么物理单位。
  */
 final class TripStore {
 
     private static final String TAG = "OVDASH";
-    private static final int SCHEMA = 4;
+    private static final int SCHEMA = 6;
 
     private SQLiteDatabase db;
     private File file;
     private int flushSec = 30;
 
-    /** 待提交的点，每项：ts, lat, lon, alt, spd, cur, soc, volt, aec, kwhs, regs, kwhc */
-    private final List<long[]> buf = new ArrayList<>();
+    /** 待提交的点，每项：ts, lat, lon, alt, spd, cur, soc, volt, aec, kwhs, regs, kwhc
+     *  （全部存原始单位，见类注释） */
+    private final List<Object[]> buf = new ArrayList<>();
     private long lastFlush;
 
     /* 进行中的行程 */
     private long openId;
     private long openTs;
-    private int odoStart, kwhStart, socStart, aecStart;
-    private int maxSpd, altGain, lastAlt, pts;
-    private boolean hasAlt;
+    private double odoStart, kwhStart, socStart, aecStart;
+    private double maxSpd;
+    private int altGain, pts;
 
     void setFlushSec(int s) {
         flushSec = s < 5 ? 5 : s;
@@ -77,15 +81,15 @@ final class TripStore {
                     + "start_ts INTEGER NOT NULL,"
                     + "end_ts INTEGER NOT NULL DEFAULT 0,"
                     + "dur_s INTEGER DEFAULT 0,"
-                    + "odo_a INTEGER DEFAULT 0, odo_b INTEGER DEFAULT 0,"
-                    + "kwh_a INTEGER DEFAULT 0, kwh_b INTEGER DEFAULT 0,"
-                    + "soc_a INTEGER DEFAULT 0, soc_b INTEGER DEFAULT 0,"
-                    + "max_kmh INTEGER DEFAULT 0,"
+                    + "odo_a REAL DEFAULT 0, odo_b REAL DEFAULT 0,"
+                    + "kwh_a REAL DEFAULT 0, kwh_b REAL DEFAULT 0,"
+                    + "soc_a REAL DEFAULT 0, soc_b REAL DEFAULT 0,"
+                    + "max_kmh REAL DEFAULT 0,"
                     + "alt_gain INTEGER DEFAULT 0,"
-                    + "regen_wh INTEGER DEFAULT 0,"
+                    + "regen_wh REAL DEFAULT 0,"
                     + "pts INTEGER DEFAULT 0,"
-                    + "wh INTEGER DEFAULT 0,"
-                    + "aec_a INTEGER DEFAULT 0, aec_b INTEGER DEFAULT 0,"
+                    + "wh REAL DEFAULT 0,"
+                    + "aec_a REAL DEFAULT 0, aec_b REAL DEFAULT 0,"
                     + "sig_a TEXT DEFAULT '', sig_b TEXT DEFAULT '')");
             try {
                 /* 老库（schema 1）没有这一列，补上；新库会抛「已存在」，忽略 */
@@ -114,10 +118,10 @@ final class TripStore {
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_trip_day ON trip(day)");
             db.execSQL("CREATE TABLE IF NOT EXISTS point ("
                     + "ts INTEGER PRIMARY KEY,"
-                    + "lat INTEGER, lon INTEGER, alt INTEGER,"
-                    + "spd INTEGER, cur INTEGER, soc INTEGER,"
-                    + "volt INTEGER DEFAULT 0, aec INTEGER DEFAULT 0,"
-                    + "kwhs INTEGER DEFAULT 0, regs INTEGER DEFAULT 0, kwhc INTEGER DEFAULT 0)");
+                    + "lat INTEGER, lon INTEGER, alt REAL,"
+                    + "spd REAL, cur REAL, soc REAL,"
+                    + "volt REAL DEFAULT 0, aec REAL DEFAULT 0,"
+                    + "kwhs REAL DEFAULT 0, regs REAL DEFAULT 0, kwhc REAL DEFAULT 0)");
             try {
                 /* schema 4（采集版）：每秒一并记下电压/平均电耗/各累计电耗，
                  * 方便事后画曲线看哪个信号在动、跟里程对不对得上 */
@@ -158,25 +162,19 @@ final class TripStore {
 
     /* ---------------- 写入 ---------------- */
 
-    /** 采集线程每秒调一次。缓冲满一个周期就提交。 */
-    synchronized void addPoint(long ts, int lat, int lon, int alt, int spd, int cur, int soc,
-                               int volt, int aec, int kwhs, int regs, int kwhc) {
+    /** 采集线程每秒调一次。缓冲满一个周期就提交。参数全是原始单位，不做缩放。 */
+    synchronized void addPoint(long ts, int lat, int lon, double alt, double spd, double cur,
+                               double soc, double volt, double aec, double kwhs, double regs,
+                               double kwhc) {
         if (db == null) {
             return;
         }
-        buf.add(new long[]{ts, lat, lon, alt, spd, cur, soc, volt, aec, kwhs, regs, kwhc});
+        buf.add(new Object[]{ts, lat, lon, alt, spd, cur, soc, volt, aec, kwhs, regs, kwhc});
 
         if (openId != 0) {
             pts++;
             if (spd > maxSpd) {
                 maxSpd = spd;
-            }
-            if (alt > -1000) {          /* 无效海拔不参与爬升统计 */
-                if (hasAlt && alt > lastAlt) {
-                    altGain += alt - lastAlt;
-                }
-                lastAlt = alt;
-                hasAlt = true;
             }
         }
 
@@ -199,11 +197,9 @@ final class TripStore {
         try {
             db.beginTransaction();
             for (int i = 0; i < buf.size(); i++) {
-                long[] p = buf.get(i);
-                Object[] args = new Object[]{p[0], p[1], p[2], p[3], p[4], p[5], p[6],
-                        p[7], p[8], p[9], p[10], p[11]};
+                Object[] p = buf.get(i);
                 db.execSQL("INSERT OR REPLACE INTO point(ts,lat,lon,alt,spd,cur,soc,"
-                        + "volt,aec,kwhs,regs,kwhc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", args);
+                        + "volt,aec,kwhs,regs,kwhc) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", p);
             }
             db.setTransactionSuccessful();
             Log.e(TAG, "trip db flush " + buf.size() + " pts");
@@ -229,7 +225,7 @@ final class TripStore {
         return openId;
     }
 
-    synchronized void startTrip(long ts, int odo, int kwh, int soc, int aec, String sig) {
+    synchronized void startTrip(long ts, double odo, double kwh, double soc, double aec, String sig) {
         if (db == null || openId != 0) {
             return;
         }
@@ -253,8 +249,6 @@ final class TripStore {
         aecStart = aec;
         maxSpd = 0;
         altGain = 0;
-        lastAlt = 0;
-        hasAlt = false;
         pts = 0;
         Log.e(TAG, "trip start id=" + openId + " odo=" + odo + " kwh=" + kwh + " aec=" + aec);
     }
@@ -263,46 +257,45 @@ final class TripStore {
      * 本段用电量（Wh）。优先用 AEC×里程 的差值：车机自己算的平均电耗
      * IPK_AVERAGE_PC_AEC1 有 1 位小数（0.1 kWh/100km），比 BMS 那个整数 kWh 的
      * 累计电耗准得多 —— 2.7km 的行程后者从 4 到 4，差值恒 0。
-     * aec 单位 0.01 kWh/100km，odo 单位米，所以 wh = (aec_b·odo_b − aec_a·odo_a) / 10000。
+     * aec 单位 kWh/100km，odo 单位 km，所以 wh = (aec_b·odo_b − aec_a·odo_a) × 10。
      */
-    private int tripWh(int odo, int aec, int kwh) {
+    private double tripWh(double odo, double aec, double kwh) {
         if (aec > 0 && aecStart > 0) {
-            long e2 = (long) aec * odo;
-            long e1 = (long) aecStart * odoStart;
-            if (e2 > e1) {
-                return (int) ((e2 - e1) / 10000L);
+            double wh = (aec * odo - aecStart * odoStart) * 10;
+            if (wh > 0) {
+                return wh;
             }
         }
-        int wh = kwh - kwhStart;      /* AEC 读不到时回退到累计电耗差值 */
+        double wh = (kwh - kwhStart) * 1000;    /* AEC 读不到时回退到累计电耗差值 */
         return wh > 0 ? wh : 0;
     }
 
-    synchronized void endTrip(long ts, int odo, int kwh, int soc, int regen, int aec, String sig,
-                              int minDur, int minOdo) {
+    synchronized void endTrip(long ts, double odo, double kwh, double soc, double regen, double aec,
+                              String sig, int minDur, int minOdo) {
         if (db == null || openId == 0) {
             return;
         }
         long id = openId;
         int dur = (int) Math.max(0, (ts - openTs) / 1000);
-        int delta = odo - odoStart;
+        double delta = odo - odoStart;       /* km */
         if (delta < 0) {
             delta = odo;                     /* 小计里程中途被清零 */
         }
-        /* 又短又没跑：挪车、试档，直接丢掉，点和记录一起删 */
-        if (dur < minDur && delta < minOdo) {
+        /* 又短又没跑：挪车、试档，直接丢掉，点和记录一起删（minOdo 配置是米） */
+        if (dur < minDur && delta * 1000 < minOdo) {
             flushLocked();
             try {
                 db.execSQL("DELETE FROM point WHERE ts>=? AND ts<=?",
                         new Object[]{openTs, ts});
                 db.execSQL("DELETE FROM trip WHERE id=?", new Object[]{id});
-                Log.e(TAG, "trip dropped id=" + id + " dur=" + dur + "s odo=" + delta + "m");
+                Log.e(TAG, "trip dropped id=" + id + " dur=" + dur + "s odo=" + delta + "km");
             } catch (Throwable t) {
                 Log.e(TAG, "trip drop fail: " + t);
             }
             openId = 0;
             return;
         }
-        int wh = tripWh(odo, aec, kwh);
+        double wh = tripWh(odo, aec, kwh);
         try {
             db.execSQL("UPDATE trip SET end_ts=?, dur_s=?, odo_b=?, kwh_b=?, soc_b=?,"
                             + " max_kmh=?, alt_gain=?, regen_wh=?, pts=?, wh=?, aec_b=?, sig_b=?"
@@ -313,7 +306,7 @@ final class TripStore {
         }
         flushLocked();
         Log.e(TAG, "trip end id=" + id + " dur=" + dur + "s odo=" + (odo - odoStart)
-                + "m wh=" + wh + " pts=" + pts);
+                + "km wh=" + wh + " pts=" + pts);
         openId = 0;
     }
 
@@ -328,13 +321,13 @@ final class TripStore {
                 long end = st;
                 if (p.moveToFirst() && !p.isNull(0)) {
                     end = p.getLong(0);
-                    int mx = p.getInt(1);
+                    double mx = p.getDouble(1);
                     int n = p.getInt(2);
-                    int lo = p.getInt(3), hi = p.getInt(4);
-                    int gain = (lo > -1000 && hi > -1000 && hi > lo) ? hi - lo : 0;
+                    /* alt_gain 不算了：GPS 垂直误差 ±15~30 米，车机又没有气压计，
+                     * 平路上也能凑出几十米“爬升”，这个指标本身不成立。 */
                     db.execSQL("UPDATE trip SET end_ts=?, dur_s=?, max_kmh=?, alt_gain=?, pts=?"
                                     + " WHERE id=?",
-                            new Object[]{end, Math.max(0, (end - st) / 1000), mx, gain, n, id});
+                            new Object[]{end, Math.max(0, (end - st) / 1000), mx, 0, n, id});
                     Log.e(TAG, "trip recover id=" + id + " end=" + end + " pts=" + n);
                 }
                 p.close();
@@ -429,9 +422,9 @@ final class TripStore {
             while (c.moveToNext()) {
                 JSONArray p = new JSONArray();
                 p.put(c.getLong(0));
-                p.put(c.getInt(1));
-                p.put(c.getInt(2));
-                p.put(c.getInt(3));
+                p.put(c.getDouble(1));
+                p.put(c.getDouble(2));
+                p.put(c.getDouble(3));
                 pts.put(p);
             }
             c.close();
@@ -514,12 +507,12 @@ final class TripStore {
             if (cur.moveToFirst()) {
                 o.put("day", day);
                 o.put("n", cur.getInt(0));
-                o.put("odo", cur.getLong(1));
+                o.put("odo", cur.getDouble(1));
                 o.put("dur", cur.getLong(2));
-                o.put("wh", cur.getLong(3));
-                o.put("max", cur.getInt(4));
+                o.put("wh", cur.getDouble(3));
+                o.put("max", cur.getDouble(4));
                 o.put("gain", cur.getInt(5));
-                o.put("regen", cur.getLong(6));
+                o.put("regen", cur.getDouble(6));
             }
             cur.close();
 
@@ -530,9 +523,9 @@ final class TripStore {
             while (cur.moveToNext()) {
                 JSONArray p = new JSONArray();
                 p.put(cur.getLong(0));
-                p.put(cur.getInt(1));
-                p.put(cur.getInt(2));
-                p.put(cur.getInt(3));
+                p.put(cur.getDouble(1));
+                p.put(cur.getDouble(2));
+                p.put(cur.getDouble(3));
                 pts.put(p);
             }
             cur.close();
@@ -562,10 +555,10 @@ final class TripStore {
                 JSONObject d = new JSONObject();
                 d.put("day", c.getInt(0));
                 d.put("n", c.getInt(1));
-                d.put("m", c.getLong(2));
+                d.put("m", c.getDouble(2));
                 d.put("s", c.getLong(3));
-                d.put("wh", c.getLong(4));
-                d.put("mx", c.getInt(5));
+                d.put("wh", c.getDouble(4));
+                d.put("mx", c.getDouble(5));
                 rows.put(d);
             }
             c.close();
@@ -582,25 +575,25 @@ final class TripStore {
         r.put("start", c.getLong(1));
         r.put("end", c.getLong(2));
         r.put("dur", c.getLong(3));
-        long odo = c.getLong(5) - c.getLong(4);
+        double odo = c.getDouble(5) - c.getDouble(4);
         if (odo < 0) {
-            odo = c.getLong(5);          /* 小计里程中途被清零：用清零后的值 */
+            odo = c.getDouble(5);        /* 小计里程中途被清零：用清零后的值 */
         }
-        long wh = c.getLong(14);         /* 算好的用电量；老行程为 0 时回退到累计电耗差值 */
+        double wh = c.getDouble(14);     /* 算好的用电量；老行程为 0 时回退到累计电耗差值 */
         if (wh <= 0) {
-            wh = c.getLong(7) - c.getLong(6);
+            wh = c.getDouble(7) - c.getDouble(6);
             if (wh < 0) {
                 wh = 0;
             }
         }
         r.put("odo", odo);              /* 米 */
         r.put("wh", wh);                /* 瓦时 */
-        r.put("max", c.getInt(8));      /* km/h ×10 */
+        r.put("max", c.getDouble(8));   /* km/h */
         r.put("gain", c.getInt(9));     /* 米 */
-        r.put("soc_a", c.getInt(10));
-        r.put("soc_b", c.getInt(11));
+        r.put("soc_a", c.getDouble(10));
+        r.put("soc_b", c.getDouble(11));
         r.put("pts", c.getInt(12));
-        r.put("regen", c.getLong(13));
+        r.put("regen", c.getDouble(13));
         return r;
     }
 
@@ -643,16 +636,16 @@ final class TripStore {
                 r.put("start", c.getLong(2));
                 r.put("end", c.getLong(3));
                 r.put("dur", c.getLong(4));
-                r.put("odo_a", c.getLong(5));
-                r.put("odo_b", c.getLong(6));
-                r.put("kwh_a", c.getLong(7));
-                r.put("kwh_b", c.getLong(8));
-                r.put("soc_a", c.getInt(9));
-                r.put("soc_b", c.getInt(10));
-                r.put("max", c.getInt(11));
+                r.put("odo_a", c.getDouble(5));
+                r.put("odo_b", c.getDouble(6));
+                r.put("kwh_a", c.getDouble(7));
+                r.put("kwh_b", c.getDouble(8));
+                r.put("soc_a", c.getDouble(9));
+                r.put("soc_b", c.getDouble(10));
+                r.put("max", c.getDouble(11));
                 r.put("gain", c.getInt(12));
                 r.put("pts", c.getInt(13));
-                r.put("regen", c.getLong(14));
+                r.put("regen", c.getDouble(14));
                 w.write(r.toString());
                 w.write("\n");
             }

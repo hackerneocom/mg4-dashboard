@@ -54,11 +54,6 @@ final class Signals {
     private static final int TX_QUERY = 1;
     private static final int TX_READ = 4;
 
-    private static final String[] ALT_KEYS = {
-            "ALTITUDE", "GPS_ALTITUDE", "VEHICLE_ALTITUDE", "ORG_ALTITUDE",
-            "IPK_ALTITUDE", "CAR_ALTITUDE", "ALT", "ELEVATION",
-    };
-
     /** key -> {服务名, 原始信号名, 小数位}，输出给前端的字段名就是 key。 */
 
     private IBinder bms;
@@ -270,9 +265,16 @@ final class Signals {
             try {
                 Object v = valueOf(extraSvcs[i], extraKeys[i]);
                 if (v == null) {
-                    continue;
+                    continue;                    /* SDK 明确说没数据，字段不出现在 JSON 里 */
                 }
-                o.put(extraKeys[i], round(f(v), 2));
+                float fv = f(v);
+                if (Float.isNaN(fv) || Float.isInfinite(fv)) {
+                    continue;                    /* 非数值当无数据，别让 NaN 把 put 抛异常 */
+                }
+                /* 不 round：Float.toString 本身就是最短可往返表示，
+                 * 319.3 不会变成 319.29999，12069.3 也不会变成 12069.2998。
+                 * 以前统一 round 到 2 位，0.003 这种直接变 0，而且看不出来。 */
+                o.put(extraKeys[i], fv);
             } catch (Throwable ignore) {
                 // 单个字段失败不影响其他
             }
@@ -405,18 +407,20 @@ final class Signals {
         if (!(v instanceof Number)) {
             return;
         }
-        double d = ((Number) v).doubleValue();
-        if (Double.isNaN(d) || Double.isInfinite(d)) {
+        float f = ((Number) v).floatValue();
+        if (Float.isNaN(f) || Float.isInfinite(f)) {
             return;
         }
         try {
-            o.put(key, d);
+            /* extras 里是 double，直接 put 会带出 5.599999904632568 这种尾巴，
+             * 先降成 float，Float.toString 就能给回干净的 5.6 */
+            o.put(key, f);
         } catch (Throwable ignore) {
             // 单个字段失败不影响其他
         }
     }
 
-    private double round(float f, int dp) {
+    private static double round(float f, int dp) {
         double p = Math.pow(10, dp);
         return Math.round(f * p) / p;
     }
@@ -489,14 +493,12 @@ final class Signals {
         }
     }
 
-    /** 先试 VHAL 的 8 个 key，取不到再退回 GPS。 */
+    /**
+     * 高度。车机上没有可用的高度信号 —— 以前试的 8 个候选 key
+     * (ALTITUDE/GPS_ALTITUDE/VEHICLE_ALTITUDE/...) 实测全部读不到，
+     * data.json 里一个都没出现过，所以只走 GPS。
+     */
     float altitude(LocationManager lm) {
-        for (String k : ALT_KEYS) {
-            float f = f(read(common, DESC_COMMON, k));
-            if (!Float.isNaN(f) && f != 0f) {
-                return f;
-            }
-        }
         if (lm == null) {
             return Float.NaN;
         }

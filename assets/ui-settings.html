@@ -817,12 +817,13 @@ function fmtDur(sec) {
   return m + '分';
 }
 
-function fmtKm(meter) { return (meter / 1000).toFixed(1) + ' km'; }
+function fmtKm(km) { return km.toFixed(1) + ' km'; }
 function fmtKwh(wh) { return (wh / 1000).toFixed(1) + ' kWh'; }
 
-function kwh100(odoMeter, wh) {
-  if (!odoMeter || odoMeter < 50) return '—';
-  return (wh / odoMeter * 100).toFixed(1);
+/* odo 现在存的是原始 km（不再是米），wh 仍是 Wh */
+function kwh100(odoKm, wh) {
+  if (!odoKm || odoKm < 0.05) return '—';
+  return (wh / 1000 / odoKm * 100).toFixed(1);
 }
 
 function statBox(label, value, unit) {
@@ -834,7 +835,7 @@ function statBox(label, value, unit) {
   return d;
 }
 
-function kmOf(m) { return (m / 1000).toFixed(1); }
+function kmOf(km) { return km.toFixed(1); }
 function kwhOf(wh) { return (wh / 1000).toFixed(1); }
 
 function todayKey() {
@@ -866,7 +867,7 @@ function loadTrips() {
   sum.appendChild(statBox('平均能耗', row ? kwh100(row.m, row.wh) : '—',
     row ? 'kWh/100km' : ''));
   sum.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
-  sum.appendChild(statBox('最高时速', row ? (row.mx / 10).toFixed(0) : '—',
+  sum.appendChild(statBox('最高时速', row ? row.mx.toFixed(0) : '—',
     row ? 'km/h' : ''));
 
   drawTodayTrack();
@@ -1043,9 +1044,9 @@ function drawTodayTrack() {
 }
 
 /* 平均时速：里程 km / 时长 h。只返回数字，单位由调用方拼（表格要连单位，指标卡要单独小字） */
-function avgKmh(meter, sec) {
+function avgKmh(km, sec) {
   if (!sec || sec < 10) return '—';
-  return ((meter / 1000) / (sec / 3600)).toFixed(1);
+  return (km / (sec / 3600)).toFixed(1);
 }
 
 function avgKmhText(meter, sec) {
@@ -1089,8 +1090,7 @@ function showDetail(id) {
   s.appendChild(statBox('回收电量', kwhOf(t.regen || 0), 'kWh'));
   s.appendChild(statBox('平均能耗', kwh100(t.odo, t.wh), 'kWh/100km'));
   s.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
-  s.appendChild(statBox('累计爬升', t.gain, 'm'));
-  s.appendChild(statBox('SOC', (t.soc_a / 10).toFixed(0) + '→' + (t.soc_b / 10).toFixed(0), '%'));
+  s.appendChild(statBox('SOC', t.soc_a.toFixed(1) + '→' + t.soc_b.toFixed(1), '%'));
 
   drawCharts(d.points || []);
 }
@@ -1117,19 +1117,18 @@ function showDayDetail(day) {
   sum.appendChild(statBox('回收电量', kwhOf(d.regen || 0), 'kWh'));
   sum.appendChild(statBox('平均能耗', kwh100(d.odo, d.wh), 'kWh/100km'));
   sum.appendChild(statBox('平均时速', av, av === '—' ? '' : 'km/h'));
-  sum.appendChild(statBox('累计爬升', d.gain, 'm'));
   sum.appendChild(statBox('行程段数', d.n, '段'));
 
   drawCharts(d.points || []);
 }
 
 function drawCharts(pts) {
-  drawChart('ch-spd', pts, 1, '#00e5ff', 0.1, 20, 60);
+  drawChart('ch-spd', pts, 1, '#00e5ff', 1, 20, 60);
   drawChart('ch-alt', pts, 3, '#ffb020', 1, 20, 40);
-  drawChart('ch-cur', pts, 2, '#66d9a0', 0.1, 50, 100);
-  setPeak('pk-spd', pts, 1, 0.1, 'km/h');
+  drawChart('ch-cur', pts, 2, '#66d9a0', 1, 50, 100);
+  setPeak('pk-spd', pts, 1, 1, 'km/h');
   setPeak('pk-alt', pts, 3, 1, 'm');
-  setPeak('pk-cur', pts, 2, 0.1, 'A');
+  setPeak('pk-cur', pts, 2, 1, 'A');
 }
 
 /* 卡片标题右侧的「最高 xxx」 */
