@@ -644,7 +644,7 @@ function segFill(id, list, get, set) {
 /* ---------- 配置页 ---------- */
 function renderConfig() {
   renderScreens();
-  segFill('refresh', [[500, '500 ms'], [1000, '1000 ms'], [2000, '2000 ms'], [5000, '5000 ms']],
+  segFill('refresh', [[500, '0.5秒'], [1000, '1秒'], [2000, '2秒'], [5000, '5秒']],
     function () { return cfg.refresh; },
     function (v) { cfg.refresh = v; markDirty(); });
 
