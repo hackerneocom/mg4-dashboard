@@ -227,7 +227,7 @@ public class DashService extends Service {
                         try {
                             android.location.LocationManager lm =
                                     (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
-                            Log.e(TAG, "json: " + signals.collect(lm));
+                            Log.e(TAG, "json: " + signals.collect(lm, DashService.this));
                         } catch (Throwable t) {
                             Log.e(TAG, "json fail: " + t);
                         }
@@ -766,7 +766,7 @@ public class DashService extends Service {
         pumping = true;
         try {
             LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
-            JSONObject o = signals.collect(lm);
+            JSONObject o = signals.collect(lm, this);
             tick++;
             o.put("_tick", tick);
             lastObj = o;

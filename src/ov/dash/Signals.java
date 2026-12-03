@@ -1,7 +1,9 @@
 package ov.dash;
 
+import android.content.Context;
 import android.location.Location;
 import android.location.LocationManager;
+import android.media.AudioManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -250,7 +252,7 @@ final class Signals {
     }
 
     /** 采集全部信号，返回 JSON。取不到的值不出现在 JSON 里。 */
-    JSONObject collect(LocationManager lm) {
+    JSONObject collect(LocationManager lm, Context ctx) {
         JSONObject o = new JSONObject();
         try {
             float alt = altitude(lm);
@@ -305,7 +307,17 @@ final class Signals {
             if (MediaCenterReader.kind != null && !MediaCenterReader.kind.isEmpty()) {
                 o.put("mediaSource", MediaCenterReader.kind);
             }
-            o.put("mediaPlaying", MediaListener.playing);
+            int st = MediaListener.playing;
+            if (st == 0 && ctx != null) {
+                /* 网易云这类车机 app 只往私有 MediaCenter 写数据，
+                 * 不注册标准 MediaSession（实测 sessions 里只有一个 state=-1 的空壳），
+                 * 拿不到 PlaybackState 时退一步问系统：现在有没有音乐在放 */
+                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null && am.isMusicActive()) {
+                    st = 3;                       /* PlaybackState.STATE_PLAYING */
+                }
+            }
+            o.put("mediaPlaying", st);
         } catch (Throwable ignore) {
             // JSON 构造失败不影响其他字段
         }
