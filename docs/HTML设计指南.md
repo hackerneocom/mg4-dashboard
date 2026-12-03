@@ -50,7 +50,7 @@ window.onData = function (d) {
 ```
 
 - 周期：`config.json` 里的 `refresh`（默认 1000ms）
-- 每个 `refresh` 周期推一次。516 个字段里约 10 个每秒在变（电流抖动、gpsAge 递增等），做不到「值没变就不推」
+- 每个 `refresh` 周期推一次。500+ 个字段里约 10 个每秒在变（电流抖动、gpsAge 递增等），做不到「值没变就不推」
 - **所有数值都是 number，不是字符串**
 
 ### 2.1 字段表
@@ -297,17 +297,17 @@ box.innerHTML = '<div>...</div>';
 
 ```bash
 adb push 新页面.html /sdcard/Android/media/ov.dash/ui-cluster.html
+adb shell am broadcast -a ov.dash.reload
 ```
 
-一条命令就完事，`FileObserver` 监听到文件变动会自动热重载。
+**`FileObserver` 只监听 `config.json`，改 html 不会自动重载** —— 推完得发一次
+`ov.dash.reload` 重建 WebView，或者 `am force-stop` 后重新 `am start`。
+这一条是实打实踩过的：改完副屏页面颜色没反应，一直以为是 CSS 没生效。
+
 页面也可以放在别处，把 `config.json` 的 `html` 写成绝对路径
 （如 `/sdcard/Download/x.html`，需要 `MANAGE_EXTERNAL_STORAGE`，已默认授权）。
 
-**全程不需要编译 APK。** 保险起见也可以手动触发：
-
-```bash
-adb shell am broadcast -a ov.dash.reload
-```
+**全程不需要编译 APK。**
 
 ### 6.3 config.json
 
@@ -315,7 +315,7 @@ adb shell am broadcast -a ov.dash.reload
 {
   "refresh": 1000,
   "topCheckMs": 500,
-  "http": { "enabled": false, "port": 8090 },
+  "http": { "enabled": true, "port": 8090, "installer": "com.zone.hmi.appstore" },
   "screens": [
     { "display": 0, "html": "ui-main.html",    "name": "main",    "enabled": true },
     { "display": 1, "html": "ui-cluster.html", "name": "cluster", "enabled": true }
@@ -329,8 +329,9 @@ adb shell am broadcast -a ov.dash.reload
 |---|---|---|
 | `refresh` | 1000 | 采集周期 ms |
 | `topCheckMs` | 500 | 前台应用检查间隔 ms（无障碍在线时靠事件，不跑定时） |
-| `http.enabled` | false | 只读 HTTP 接口，调试和外部扩展用 |
+| `http.enabled` | true | HTTP 接口（含手机控制台、装包、文件浏览），关了就全停 |
 | `http.port` | 8090 | 接口端口，改完保存自动重新绑定 |
+| `http.installer` | `com.zone.hmi.appstore` | 装 APK 时 `-i` 指定的包名；车机 launcher 只认商店装出来的包，为空则不带 `-i` |
 
 **每个屏**
 

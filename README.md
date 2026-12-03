@@ -54,9 +54,11 @@ perms fixed, rebuild screens
 
 ```bash
 adb push 自定义.html /sdcard/Android/media/ov.dash/ui-main.html
+adb shell am broadcast -a ov.dash.reload
 ```
 
-一条命令，push 完自动热重载（`FileObserver` 监听目录）。
+**`adb push` 本身不会触发重载** —— `FileObserver` 只监听 `config.json`，改 html 得发上面那条广播。
+懒得记就用 `dev/push-page.sh`，它把 push + chmod + 广播都干了。
 
 也可以推到任意位置，在设置页里选中它，或把 `config.json` 的 `html` 写成绝对路径
 （需 `MANAGE_EXTERNAL_STORAGE`）。
@@ -138,6 +140,8 @@ python3 dev/preview.py           # 打开 http://127.0.0.1:8765
   `一直显示 / 只桌面显示`（模拟 `onlyOnDesktop`：选“只桌面”时切到设置页，页面直接隐藏）
 - 滑块：`车速` `0~180`、`电量` `0~100`，拖动即时生效
 - 假数据每秒推一次 `window.onData`，**500+ 个字段，key 就是真实 key**（从 `assets/keys.txt` 生成）
+- `index.html`（手机控制台）预览走 `/json`：有 `dev/mock.json` 就用它（车机导出的真数据），没有才回落到假数据
+- `/files/*` 也有一套 mock，映射到临时目录并预置假文件，文件浏览能完整走一遍（浏览/下载/上传/删除）
 - 改完 HTML 自动刷新，不用手动重启服务
 - 页面直接读 `assets/`，`ui-settings.html` 不列入（它依赖 dash 接口）
 
@@ -192,33 +196,41 @@ dev/push-page.sh assets/ui-main.html
 
 保存后自动热重载。字段说明见 `docs/HTML设计指南.md` 第 6.3 节。
 
-## HTTP 接口（只读）
+## HTTP 接口
 
-默认**关闭**，调试或外部扩展时在设置页打开（或直接改 `config.json` 的 `http.enabled`）。
-打开后手机浏览器访问 `http://<车机IP>:8090/json`：
+默认**开启**，端口 8090（`config.json` 的 `http.enabled` / `http.port`）。
+
+**手机连上车机热点，浏览器打开 `http://<车机IP>:8090/` 就是控制台**：
+安装应用 / 文件浏览 / 实时数据 / API接口 四个页面，装包、传文件、看全部字段都在这里。
 
 | 接口 | 说明 |
 |---|---|
+| `/` | 手机控制台（安装 + 文件浏览 + 实时数据） |
 | `/json` | 全部字段（500+ 个，约 13 KB） |
 | `/json?keys=SPEED,BMS_SOC_PERCENT` | 只取指定字段，给脚本用 |
-| `/health` | `{"ok":true,"ts":…,"ver":"1.0.52","ip":"…","adb":true,"perm":true,"trip":true}` |
+| `/health` | `{"ok":true,"ts":…,"ver":"<版本>","ip":"…","adb":…,"perm":…,"trip":…}` |
 | `/config` | 运行配置 |
+| `/keys.txt` | 字段分类表（`key\|服务名`），控制台按它分组 |
 | `/trips?page=1&size=20` | 行程记录分页 |
 | `/trips/{id}?step=5` | 单段行程汇总 + 曲线采样点 |
 | `/stats?days=30` | 按日聚合（里程/时长/电量/最高时速） |
 | `/db` | 下载行程数据库快照（`VACUUM INTO` 一致性副本） |
-| `POST /install` | 上传 APK 并安装（浏览器打开 `/` 即可用） |
-| `/` | 302 跳到 `/json` |
+| `POST /install?icon=1&name=` | 上传 APK 安装，只收 `.apk`；`icon=0` 时不带 `-i`，桌面不显示图标 |
+| `/files/list?path=` | 列目录 |
+| `/files/get?path=` | 下载文件 |
+| `POST /files/put?path=&name=` | 上传文件到指定目录 |
+| `POST /files/del?path=` | 删除文件或整个目录（系统目录有保护） |
+| `POST /files/mkdir?path=&name=` | 新建文件夹 |
 
-只支持 GET，只读，响应带 `Access-Control-Allow-Origin: *`，外部网页和脚本可以直接 `fetch`。
-接口读的是内存里最近一次采集结果，不额外触发采集。
+读接口只支持 GET，响应带 `Access-Control-Allow-Origin: *`，外部网页和脚本可以直接 `fetch`。
+读的是内存里最近一次采集结果，不额外触发采集。`/files/*` 直接读车机本地文件系统，不经过 adb。
 
 ## 行程记录
 
 挂 D 档开一段行程，挂 P 档结束并结算；只在行程中按 1Hz 记点，停车不记。
 
 - **库**：`Android/media/ov.dash/ovdash.db`（或 U 盘，见配置 `trip.storage`），
-  两张表 `trip`（行程汇总）和 `point`（秒级点，坐标 ×1e7、速度/电流/SOC ×10，一行约 30 字节）
+  两张表 `trip`（行程汇总）和 `point`（秒级点）；坐标存 ×1e7 整数，其余车机信号存原始 float
 - **写入**：点先进内存缓冲，每 `flushSec` 秒批量提交一次，挂 P 档立即 flush
 - **滚动**：只删 `point` 里超过 `retainDays` 的数据，`trip` 永不删
 - **备份**：服务启动时把 `trip` 导成 `Download/ov.dash/trips.jsonl`；
@@ -253,13 +265,16 @@ dev/             开发期脚本和本地预览
   push-page.sh     推页面到共享目录并热重载
   enable-a11y.sh   手动启用无障碍（一般用不到，app 会自己开）
   preview.py       本地预览服务，见「本地预览」
+  gen_report.py    生成测试报告
   bg/              预览用实车背景图
   config.json      预览用的配置
+  mock.json        本地预览时替代 /json 的真车导出数据（gitignore）
 build/           构建中间产物
 ovdash.apk       构建产物，每次 ./build.sh 自动刷新，直接 adb push 这个
 docs/            文档
 res/             无障碍服务配置
 src/ov/dash/     源码
+AGENTS.md        接手这个项目先看它：代码地图、硬约束、常见任务
 ```
 
 ## 文档
@@ -271,6 +286,8 @@ src/ov/dash/     源码
 | **`docs/显示规格.md`** | 写页面的人 | 画布尺寸、QNX 禁区 |
 | **`docs/数据源.md`** | 维护者 | 4 个数据源的协议、权限 |
 | **`docs/技术笔记.md`** | 维护者 | 逆向过程、实测数据、踩过的坑 |
+| **`docs/发布流程.md`** | 维护者 | 改版本号 → 打 tag → 换 release 附件 |
+| **`AGENTS.md`** | 接手开发的人 / AI | 代码地图、硬约束、常见任务 |
 
 ## 相关项目
 
