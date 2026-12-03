@@ -45,6 +45,12 @@
   .picker svg{width:24px;height:24px;margin-right:9px;flex:0 0 auto;fill:none;
     stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   .fileinfo{margin-top:11px;font-size:13px;color:#007aff;word-break:break-all;display:none}
+  /* 安装渠道勾选框 */
+  .opt{display:flex;align-items:flex-start;gap:9px;margin-top:14px;
+    font-size:14px;line-height:1.45;cursor:pointer}
+  .opt input{width:20px;height:20px;margin:1px 0 0;flex:0 0 auto;accent-color:#007aff}
+  .opt b{font-family:ui-monospace,Menlo,monospace;font-weight:600;color:#1c1c1e}
+  .opt em{display:block;font-style:normal;font-size:12px;color:#8e8e93;margin-top:2px}
   .btn{display:block;width:100%;min-height:48px;margin-top:14px;border:0;border-radius:12px;
     background:#007aff;color:#fff;font:600 16px/1 inherit;font-family:inherit;cursor:pointer}
   .btn:disabled{background:#c7c7cc;cursor:default}
@@ -199,6 +205,13 @@
       <input type="file" id="file" accept=".apk,application/vnd.android.package-archive" hidden>
 
       <div class="fileinfo" id="fileinfo"></div>
+
+      <label class="opt">
+        <input type="checkbox" id="keepicon" checked>
+        <span>以 <b id="insname">com.zone.hmi.appstore</b> 渠道安装
+          <em>不勾选时桌面不显示图标</em></span>
+      </label>
+
       <button class="btn" id="upload" disabled>上传并安装</button>
       <div class="progress" id="progress"><i id="bar"></i></div>
       <div class="status" id="status"></div>
@@ -294,8 +307,8 @@ document.getElementById('tabs').addEventListener('click', function (e) {
     if (!CATS) initCats();
     load();                    /* 切过来刷新一次，不自动轮询 */
   } else if (name === 'files') {
-    if (!fLoaded) { fLoaded = true; fload(fHashPath()); }
-    else renderFsel();
+    /* 每次都重新拉：安装/上传/删除后目录会变，缓存那份看不到新文件 */
+    fload(fpath || fHashPath());
   }
   /* 记录当前 tab，刷新后能回到原处。文件页的 hash 由 fload 里的 #f= 负责 */
   if (name !== 'files') {
@@ -434,7 +447,7 @@ document.getElementById('q').addEventListener('input', renderList);
    服务就跑在车机上，直接用本地路径，不经 adb
    ============================================================ */
 var F_HOME = '/sdcard/Download';
-var fpath = F_HOME, fparent = null, fentries = [], fsel = {}, fLoaded = false;
+var fpath = F_HOME, fparent = null, fentries = [], fsel = {};
 var F_ICON_DIR = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#007aff" ' +
   'stroke-width="1.7"><path d="M3 7.5A1.5 1.5 0 014.5 6h4L10.5 8h9A1.5 1.5 0 0121 9.5v8' +
   'A1.5 1.5 0 0119.5 19h-15A1.5 1.5 0 013 17.5z"/></svg>';
@@ -754,6 +767,16 @@ document.documentElement.removeAttribute('data-tab');
   var bar       = document.getElementById('bar');
   var status    = document.getElementById('status');
 
+  /* 安装渠道包名从 /config 读：改 config.json 里的 http.installer 就能换，
+   * 读不到就用 HTML 里写死的那个当兜底 */
+  fetch(MOCK ? './config.json' : '/config', { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (c) {
+      var ins = c && c.http && c.http.installer;
+      if (ins) document.getElementById('insname').textContent = ins;
+    })
+    .catch(function () { });
+
   var chosen = null;
 
   function setStatus(text, kind) {
@@ -777,6 +800,13 @@ document.documentElement.removeAttribute('data-tab');
     pickText.textContent = '重新选择';
     fileInfo.style.display = 'block';
     fileInfo.textContent = chosen.name + ' · ' + sizeText(chosen.size);
+    /* 只接 APK：accept 属性管不住「所有文件」的入口，后端也会再查一次 */
+    if (!/\.apk$/i.test(chosen.name)) {
+      setStatus('只支持 .apk 文件（当前：' + chosen.name + '）', 'bad');
+      btn.disabled = true;
+      chosen = null;
+      return;
+    }
     btn.disabled = false;
     setStatus('');
   });
@@ -791,7 +821,10 @@ document.documentElement.removeAttribute('data-tab');
     setStatus('正在上传…', 'wait');
 
     var xhr = new XMLHttpRequest();
-    xhr.open('POST', '/install');
+    /* icon=0 时不带 -i，installer 会变成 shell，桌面图标可能不出现 */
+    var keepIcon = document.getElementById('keepicon').checked;
+    xhr.open('POST', '/install?icon=' + (keepIcon ? '1' : '0')
+             + '&name=' + encodeURIComponent(chosen.name));
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
 
     xhr.upload.addEventListener('progress', function (e) {
@@ -803,11 +836,26 @@ document.documentElement.removeAttribute('data-tab');
     xhr.addEventListener('load', function () {
       progress.style.display = 'none';
       btn.textContent = '上传并安装';
-      if (xhr.status === 200) {
-        setStatus('已提交安装，车机正在重启应用。数秒后刷新本页即可。', 'ok');
-      } else {
+      btn.disabled = false;
+      if (xhr.status !== 200) {
         setStatus('安装失败：' + xhr.responseText, 'bad');
-        btn.disabled = false;
+        return;
+      }
+      var r = {};
+      try { r = JSON.parse(xhr.responseText); } catch (e) { }
+      /* pm install 的输出多行（avc/permission/... 一堆），只挑关键那行 */
+      var out = (r.out || '').trim();
+      var line = '';
+      out.split('\n').forEach(function (l) {
+        if (!line && /Success|Failure|Exception|Error/i.test(l)) {
+          line = l.trim();
+        }
+      });
+      if (!line) line = out.split('\n').pop().trim();
+      if (r.ok) {
+        setStatus('安装成功：' + (r.pkg || '') + (line ? '（' + line + '）' : ''), 'ok');
+      } else {
+        setStatus('安装失败：' + (line || xhr.responseText), 'bad');
       }
     });
 
@@ -815,7 +863,8 @@ document.documentElement.removeAttribute('data-tab');
       progress.style.display = 'none';
       btn.textContent = '上传并安装';
       btn.disabled = false;
-      setStatus('连接已断开。若刚完成上传，说明安装已开始，车机正在重启。', 'ok');
+      /* 装本应用时 pm install 杀进程，连接断开就是“在重启”的信号 */
+      setStatus('连接断开 —— 装的是本应用，正在重启。等几秒刷新本页', 'wait');
     });
 
     xhr.send(chosen);

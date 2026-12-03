@@ -22,6 +22,9 @@ final class Config {
     /** 只读 HTTP 接口：默认打开，设置页可以关。 */
     boolean httpEnabled = true;
     int httpPort = 8090;
+    /** 安装 APK 时指定的 installer 包名：车机 launcher 只认商店装出来的包。
+     *  商店改名或者不需要桌面图标时可以改这里，不用重新编译。 */
+    String installInstaller = "com.zone.hmi.appstore";
 
     /** 行程记录：默认内部目录；选 usb 但没插盘时不降级、不记录。 */
     boolean tripEnabled = true;
@@ -94,6 +97,10 @@ final class Config {
         if (h != null) {
             c.httpEnabled = h.optBoolean("enabled", c.httpEnabled);
             c.httpPort = h.optInt("port", c.httpPort);
+            String ins = h.optString("installer", "");
+            if (!ins.isEmpty()) {
+                c.installInstaller = ins;
+            }
         }
         JSONObject tr = o.optJSONObject("trip");
         if (tr != null) {
@@ -138,6 +145,7 @@ final class Config {
             JSONObject h = new JSONObject();
             h.put("enabled", httpEnabled);
             h.put("port", httpPort);
+            h.put("installer", installInstaller);
             o.put("http", h);
             JSONObject tr = new JSONObject();
             tr.put("enabled", tripEnabled);

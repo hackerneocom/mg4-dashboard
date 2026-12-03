@@ -144,7 +144,7 @@ final class HttpFeed {
                 send(s, 405, "text/plain; charset=utf-8", "请用 POST 上传 APK");
                 return;
             }
-            handleInstall(s, in, hdr);
+            handleInstall(s, query, in, hdr);
             return;
         }
 
@@ -238,7 +238,7 @@ final class HttpFeed {
     }
 
     /** POST /install：收一个 APK（裸二进制或 multipart 都行），交给内置 adb 装。 */
-    private void handleInstall(Socket s, InputStream in, java.util.Map<String, String> hdr)
+    private void handleInstall(Socket s, String query, InputStream in, java.util.Map<String, String> hdr)
             throws IOException {
         int len = 0;
         try {
@@ -282,7 +282,26 @@ final class HttpFeed {
             send(s, 400, "text/plain; charset=utf-8", "没找到 APK 数据");
             return;
         }
-        File f = new File(cacheDir, "upload.apk");
+        /* ZIP 魔数：任何 APK 都是 zip，先粗筛掉 png/jpg 这类 */
+        if (apk[0] != 'P' || apk[1] != 'K') {
+            send(s, 400, "text/plain; charset=utf-8", "不是 APK：文件头不是 ZIP（选错文件了？）");
+            return;
+        }
+        /* 只接 APK，并且保留原文件名（装完车机下载目录里一眼能认出是哪个包） */
+        String name = param(query, "name");
+        if (name == null || name.trim().isEmpty()) {
+            name = "upload.apk";
+        }
+        name = name.replace('\\', '/');
+        int sl = name.lastIndexOf('/');
+        if (sl >= 0) {
+            name = name.substring(sl + 1);
+        }
+        if (!name.toLowerCase().endsWith(".apk")) {
+            send(s, 400, "text/plain; charset=utf-8", "只接受 .apk 文件");
+            return;
+        }
+        File f = new File(cacheDir, name);
         try {
             java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
             try {
@@ -294,10 +313,32 @@ final class HttpFeed {
             send(s, 500, "text/plain; charset=utf-8", "写入失败：" + t);
             return;
         }
-        Log.e(TAG, "http install: " + apk.length + " bytes");
+        /* 严格校验：能解析出包名才是真 APK，否则 png 改名成 .apk 也会溜进来 */
+        android.content.pm.PackageInfo pi;
+        try {
+            pi = ctx.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+        } catch (Throwable t) {
+            pi = null;
+        }
+        if (pi == null || pi.packageName == null || pi.packageName.isEmpty()) {
+            f.delete();
+            send(s, 400, "text/plain; charset=utf-8", "不是有效的 APK：解析不出包名");
+            return;
+        }
+        boolean keepIcon = !"0".equals(param(query, "icon"));
+        String installer = DashService.config() == null ? null
+                : DashService.config().installInstaller;
+        Log.e(TAG, "http install: " + pi.packageName + " " + apk.length
+                + "B name=" + name + " icon=" + keepIcon + " installer=" + installer);
+        /* 同步等 pm install 的结果：装的是别的 app 时能拿到 Success/Failure；
+         * 装的是本应用时进程会被杀掉，下面的 send 永远执行不到，
+         * 前端会收到连接断开 —— 那本身就是「在重启」的信号 */
+        String out = Updater.installFile(ctx, f, null, keepIcon, installer);
+        boolean ok = out != null && out.contains("Success");
         send(s, 200, "application/json; charset=utf-8",
-                "{\"ok\":true,\"size\":" + apk.length + "}");
-        Updater.installFile(ctx, f, null);
+                "{\"ok\":" + ok + ",\"pkg\":\"" + pi.packageName + "\""
+                        + ",\"size\":" + apk.length
+                        + ",\"out\":\"" + jsonEsc(out == null ? "" : out) + "\"}");
     }
 
     /* ================= 文件浏览 ================= */

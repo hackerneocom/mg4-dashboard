@@ -80,7 +80,9 @@ final class Updater {
                     return;
                 }
                 say(cb, "发现 v" + apk.versionName + "，正在安装…", false);
-                installFile(ctx, out, apk.versionName);
+                installFile(ctx, out, apk.versionName, true,
+                        DashService.config() == null ? null
+                                : DashService.config().installInstaller);
             }
         }, "ovdash-update").start();
     }
@@ -186,30 +188,53 @@ final class Updater {
 
     /** 装之前写下目标版本，下次启动对账用。 */
     private static final String PENDING = "/sdcard/Download/ovdash-pending.txt";
+    /** pm install 的输出现写到这，再单独 cat 回来（见 installFile 注释）。 */
+    private static final String LOG = "/sdcard/Download/.ovinstall.log";
 
     /**
-     * 走内置 adb：APK 先落到 /sdcard/Download，再让 shell 身份执行 pm install。
-     * -i com.zone.hmi.appstore 必须带，否则 installer 变 null，launcher 不认图标。
+     * 走内置 adb：APK 先落到 /sdcard/Download（保持原文件名），再让 shell 身份 pm install。
+     * 同步返回命令输出，调用方自己看里面有没有 Success。
      *
-     * pm install -r 会立刻杀掉本进程，所以拿不到命令输出；改为安装前写一个
-     * 「预期版本」文件，重启后对比实际版本就知道成没成。
+     * 装的是本应用时 pm install 会立刻杀掉本进程，所以这种情况下这个返回值
+     * 永远到不了调用方，HTTP 连接会直接断开 —— 前端据此判断「在重启」。
      */
-    static void installFile(Context ctx, File apk, String expectVer) {
+    static String installFile(Context ctx, File apk, String expectVer,
+                              boolean keepIcon, String installer) {
         try {
-            File dst = new File("/sdcard/Download/ovdash-update.apk");
+            File dst = new File("/sdcard/Download", apk.getName());
             Paths.copyFile(apk, dst);
             if (expectVer != null) {
                 /* 手动上传的包装完不知道版本，跳过对账 */
                 writeText(new File(PENDING), expectVer);
             }
-            String cmd = "pm install --user 0 -i com.zone.hmi.appstore -r "
-                    + dst.getAbsolutePath();
+            /* keepIcon=false 时不带 -i：installer 会变成 shell，桌面图标可能不出现 */
+            /* 文件名可能带空格和括号（浏览器重名会加 “ (1)”），shell 里必须引起来，
+             * 不然 (1) 被当成子 shell 语法，整条 pm install 根本不会执行 */
+            String quoted = "'" + dst.getAbsolutePath().replace("'", "'\\''") + "'";
+            String cmd = "pm install --user 0 "
+                    + (keepIcon && installer != null && !installer.isEmpty()
+                            ? "-i " + installer + " " : "")
+                    + "-r " + quoted + " > '" + LOG + "' 2>&1";
             Log.e(TAG, "update: " + cmd);
-            AdbShell.exec(ctx, cmd, 60000);
-            Log.e(TAG, "update: install 命令返回（正常情况走不到这）");
+            try {
+                /* 输出不要了：adbd 的 shell 流里 Success 经常在第二帧，
+                 * exec() 收到 A_CLSE 就返回，拿不全；重定向到文件再读更稳 */
+                AdbShell.exec(ctx, cmd, 60000);
+            } catch (Throwable ignore) {
+                // 装本应用时进程会在这里被 pm install 杀掉
+            }
+            String out;
+            try {
+                out = AdbShell.exec(ctx, "cat '" + LOG + "'", 5000);
+            } catch (Throwable t) {
+                out = "";
+            }
+            Log.e(TAG, "update result: " + out);
+            return out;
         } catch (Throwable t) {
-            /* 安装把本进程杀掉，socket 断开是预期行为 */
+            /* 装自己时会走到这里：进程被 pm install 杀掉，socket 断开是预期行为 */
             Log.e(TAG, "update: install 结束: " + t);
+            return "异常：" + t;
         }
     }
 

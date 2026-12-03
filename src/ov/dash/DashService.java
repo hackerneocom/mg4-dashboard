@@ -100,6 +100,8 @@ public class DashService extends Service {
     private final List<ScreenCtx> screens = new ArrayList<>();
 
     private Config cfg = Config.defaults();
+    /** 实例引用：HttpFeed 这类外部需要只读取配置（比如 installer 包名）。 */
+    private static DashService svc;
     private File baseDir;
     private File cfgFile;
     private FileObserver observer;
@@ -174,7 +176,8 @@ public class DashService extends Service {
                     @Override
                     public void run() {
                         Updater.installFile(DashService.this,
-                                new File("/sdcard/Download/ovdash.apk"), "1.0.28");
+                                new File("/sdcard/Download/ovdash.apk"), "1.0.28",
+                                true, cfg == null ? null : cfg.installInstaller);
                     }
                 }, "ovdash-adbinstall").start();
             } else if (ACTION_ADBTEST.equals(a)) {
@@ -251,6 +254,7 @@ public class DashService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        svc = this;
         startForeground(1, notif());
 
         baseDir = pickBaseDir();
@@ -342,6 +346,9 @@ public class DashService extends Service {
 
     @Override
     public void onDestroy() {
+        if (svc == this) {
+            svc = null;
+        }
         handler.removeCallbacksAndMessages(null);
         try {
             unregisterReceiver(rx);
@@ -654,6 +661,11 @@ public class DashService extends Service {
     /** 给设置页的 bridge 用：拿当前行程库（可能为 null）。 */
     static TripStore trips() {
         return tripStore;
+    }
+
+    /** 给 HttpFeed 等外部用的配置只读入口。 */
+    static Config config() {
+        return svc == null ? null : svc.cfg;
     }
 
     /**
