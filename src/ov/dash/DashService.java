@@ -455,7 +455,7 @@ public class DashService extends Service {
         c.cfg = s;
         c.slotName = slotNameOf(s);
         c.disp = d;
-        c.lp = makeLp(s.height);
+        c.lp = makeLp(s);
         buildWeb(c);
         // onlyOnDesktop 的屏由 topChecker 决定何时挂上去，先加载不显示
         if (!s.onlyOnDesktop || s.launcherPkg.equals(currentTop())) {
@@ -485,10 +485,19 @@ public class DashService extends Service {
         return p > 0 ? h.substring(0, p) : h;
     }
 
-    private WindowManager.LayoutParams makeLp(int height) {
+    private WindowManager.LayoutParams makeLp(Config.Screen s) {
+        int height = s.height;
+        int y = 0;
+        /* 触摸支持开启时，主屏浮层裁到「状态栏下沿 ~ 信息窗底」这一段：
+         * 上下都让给系统（状态栏 / 桌面卡片），只有内容带吃触摸，其余穿透。
+         * canvas 内 1 单位 = 1.5 物理 px（660 -> 880 CSS -> 990 物理）。 */
+        if (cfg.overlayClickable && s.display == 0) {
+            y = 69;      /* TOP_Y=46 -> 69 物理 */
+            height = 700;/* 46~513 -> 700 物理，底边落在 770 */
+        }
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
-        /* 触摸支持关闭时才让事件穿透；打开后由页面决定点哪里响应 */
+        /* 触摸支持关闭时才让事件穿透；打开后只有内容带吃触摸 */
         if (!cfg.overlayClickable) {
             flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         }
@@ -499,6 +508,7 @@ public class DashService extends Service {
                 flags,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
+        lp.y = y;
         return lp;
     }
 
@@ -544,6 +554,10 @@ public class DashService extends Service {
             Log.e(TAG, "fallback to default ui-main.html for " + c.cfg.html);
         }
         String url = Uri.fromFile(f).toString();
+        /* 触摸支持开启时主屏窗口被裁短并下移 69 物理，告诉页面补偿 canvas 位置 */
+        if (cfg.overlayClickable && c.cfg.display == 0) {
+            url += (url.indexOf('?') >= 0 ? "&" : "?") + "cropped=1";
+        }
         Log.e(TAG, "load screen display=" + c.cfg.display + " url=" + url + " exists=" + f.exists());
         c.web.loadUrl(url);
     }
