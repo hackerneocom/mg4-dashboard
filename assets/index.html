@@ -23,6 +23,14 @@
   .tab.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
   .pane{display:none}
   .pane.on{display:block}
+  /* 首帧就按 hash 显示对应的 tab：不预设任何选中，只靠 data-tab 决定这一帧 */
+  html[data-tab="install"] #p-install,
+  html[data-tab="files"] #p-files,
+  html[data-tab="data"] #p-data,
+  html[data-tab="api"] #p-api{display:block}
+  html[data-tab="files"] #p-install,
+  html[data-tab="data"] #p-install,
+  html[data-tab="api"] #p-install{display:none}
 
   .card{background:#fff;border-radius:14px;padding:16px;margin-bottom:12px;
     box-shadow:0 1px 2px rgba(0,0,0,.05)}
@@ -54,6 +62,69 @@
   .links a{flex:0 0 auto;color:#007aff;text-decoration:none;
     font-family:ui-monospace,Menlo,monospace}
   .links span{color:#8e8e93}
+
+  /* ---- 文件浏览 ---- */
+  #p-files{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  .crumb{display:flex;align-items:center;gap:2px;overflow-x:auto;padding:2px 0 10px;
+    scrollbar-width:none}
+  .crumb::-webkit-scrollbar{display:none}
+  .crumb b{flex:0 0 auto;padding:6px 9px;border-radius:8px;background:#fff;color:#007aff;
+    font-size:13px;font-weight:400;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .crumb b:last-child{background:#e9e9ee;color:#1c1c1e;font-weight:600}
+  .crumb i{flex:0 0 auto;color:#c7c7cc;font-style:normal;font-size:12px}
+
+  .flist{background:#fff;border-radius:14px;overflow:hidden;
+    box-shadow:0 1px 2px rgba(0,0,0,.05)}
+  .frow{display:flex;align-items:center;gap:10px;padding:11px 14px;
+    border-bottom:1px solid #f4f4f7}
+  .frow:last-child{border-bottom:0}
+  /* 选中态：淡蓝底 + 左侧色条，行间分隔线也跟着变蓝，连续多选时能看出是一行一行 */
+  .frow.on{background:#eaf3ff;border-bottom-color:#cfe3ff;
+    box-shadow:inset 3px 0 0 #007aff}
+  .frow.on .nm{color:#0a5fd0;font-weight:600}
+  .frow.on .mt{color:#5b8fc7}
+  .frow .ic{width:20px;height:20px;flex:0 0 auto;display:block}
+  .frow .nm{flex:1 1 auto;min-width:0;font-size:14px;word-break:break-all;line-height:1.35}
+  .frow .mt{flex:0 0 auto;font-size:11.5px;color:#8e8e93;text-align:right;white-space:nowrap}
+
+  .fstatus{padding:11px 4px 0;font-size:12.5px;color:#8e8e93;text-align:center;
+    display:none}
+  .fstatus.bad{color:#ff3b30}
+
+  .fsel{display:none;position:fixed;left:50%;transform:translateX(-50%);
+    width:100%;max-width:560px;bottom:0;z-index:12;
+    align-items:center;gap:12px;
+    padding:12px 18px calc(12px + env(safe-area-inset-bottom));
+    background:#fff;border-top:1px solid #e6e6eb;
+    box-shadow:0 -3px 16px rgba(0,0,0,.07)}
+  .fsel .fnum{flex:1 1 auto;font-size:14px;color:#1c1c1e}
+  .fsel button{min-height:38px;padding:0 18px;border:0;border-radius:10px;
+    font:600 14px/1 inherit;font-family:inherit;cursor:pointer}
+  .fsel .fcancel{background:#f0f0f4;color:#1c1c1e}
+  .fsel .fdel{background:#ff3b30;color:#fff}
+  .fsel .fdl{background:#007aff;color:#fff}
+
+  .fab{display:none;position:fixed;right:max(20px,calc(50vw - 264px));
+    bottom:calc(26px + env(safe-area-inset-bottom));
+    width:54px;height:54px;border:0;border-radius:27px;background:#007aff;color:#fff;
+    font-size:26px;font-weight:600;line-height:1;cursor:pointer;z-index:9;
+    box-shadow:0 4px 16px rgba(0,122,255,.4)}
+  #p-files.on .fab{display:block}
+
+  .sheet{display:none;position:fixed;left:0;right:0;top:0;bottom:0;z-index:20;
+    background:rgba(0,0,0,.32);-webkit-align-items:flex-end;align-items:flex-end;
+    -webkit-justify-content:center;justify-content:center}
+  .sheet.on{display:-webkit-flex;display:flex}
+  .sheet-b{width:100%;max-width:560px;
+    padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+    background:#f2f2f7;border-radius:16px 16px 0 0}
+  .sheet-b button{display:block;width:100%;min-height:52px;margin-bottom:7px;border:0;
+    border-radius:12px;background:#fff;color:#007aff;font:400 17px/1 inherit;
+    font-family:inherit;cursor:pointer}
+  .sheet-b button:active{background:#e9e9ee}
+  .sheet-b button.c{color:#1c1c1e;font-weight:600;margin-bottom:0}
+  .sheet-b button.danger{color:#ff3b30}
+
 
   .bar{display:flex;gap:9px;align-items:center;margin-bottom:10px}
   .bar input[type=search]{flex:1;min-height:38px;padding:0 12px;border:1px solid #e0e0e5;
@@ -87,6 +158,15 @@
 </style>
 </head>
 <body>
+<script>
+/* 在 body 渲染前先把 tab 定下来（只写 html 的 data-tab，主脚本会接手） */
+(function () {
+  var h = location.hash || '';
+  var m = /[#&]p=([a-z]+)/.exec(h);
+  var p = m ? m[1] : (/(?:^|[#&])f=/.test(h) ? 'files' : 'install');
+  document.documentElement.setAttribute('data-tab', p);
+})();
+</script>
 <div class="wrap">
 
   <header class="head">
@@ -95,13 +175,14 @@
   </header>
 
   <nav class="tabs" id="tabs">
-    <button class="tab on" data-p="install">安装应用</button>
+    <button class="tab" data-p="install">安装应用</button>
+    <button class="tab" data-p="files">文件浏览</button>
     <button class="tab" data-p="data">实时数据</button>
     <button class="tab" data-p="api">API接口</button>
   </nav>
 
   <!-- ================= 安装应用 ================= -->
-  <section class="pane on" id="p-install">
+  <section class="pane" id="p-install">
     <div class="card">
       <h2>安装应用</h2>
       <p class="desc">
@@ -121,6 +202,25 @@
       <button class="btn" id="upload" disabled>上传并安装</button>
       <div class="progress" id="progress"><i id="bar"></i></div>
       <div class="status" id="status"></div>
+    </div>
+  </section>
+
+  <!-- ================= 文件 ================= -->
+  <section class="pane" id="p-files">
+    <div class="crumb" id="crumb"></div>
+    <div class="flist" id="flist"><div class="empty">加载中…</div></div>
+    <div class="fstatus" id="fstatus"></div>
+    <div class="fsel" id="fsel"></div>
+    <button class="fab" id="fup" aria-label="更多操作">⋯</button>
+    <input type="file" id="finput" multiple hidden>
+
+    <div class="sheet" id="fsheet">
+      <div class="sheet-b">
+        <button data-act="upload">上传文件</button>
+        <button data-act="mkdir">新建文件夹</button>
+        <button data-act="rmdir" class="danger">删除当前文件夹</button>
+        <button data-act="cancel" class="c">取消</button>
+      </div>
     </div>
   </section>
 
@@ -193,6 +293,15 @@ document.getElementById('tabs').addEventListener('click', function (e) {
   if (name === 'data') {
     if (!CATS) initCats();
     load();                    /* 切过来刷新一次，不自动轮询 */
+  } else if (name === 'files') {
+    if (!fLoaded) { fLoaded = true; fload(fHashPath()); }
+    else renderFsel();
+  }
+  /* 记录当前 tab，刷新后能回到原处。文件页的 hash 由 fload 里的 #f= 负责 */
+  if (name !== 'files') {
+    try {
+      history.replaceState(null, '', location.pathname + location.search + '#p=' + name);
+    } catch (err) { }
   }
 });
 
@@ -320,10 +429,315 @@ function load() {
 
 document.getElementById('q').addEventListener('input', renderList);
 
+/* ============================================================
+   文件浏览
+   服务就跑在车机上，直接用本地路径，不经 adb
+   ============================================================ */
+var F_HOME = '/sdcard/Download';
+var fpath = F_HOME, fparent = null, fentries = [], fsel = {}, fLoaded = false;
+var F_ICON_DIR = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#007aff" ' +
+  'stroke-width="1.7"><path d="M3 7.5A1.5 1.5 0 014.5 6h4L10.5 8h9A1.5 1.5 0 0121 9.5v8' +
+  'A1.5 1.5 0 0119.5 19h-15A1.5 1.5 0 013 17.5z"/></svg>';
+var F_ICON_FILE = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" ' +
+  'stroke-width="1.7"><path d="M14 3H7a1.5 1.5 0 00-1.5 1.5v15A1.5 1.5 0 007 21h10a1.5 1.5 ' +
+  '0 001.5-1.5V8z"/><path d="M14 3v5h4.5"/></svg>';
+
+function fHashPath() {
+  var m = /(?:^|[#&])f=([^&]*)/.exec(location.hash || '');
+  if (!m) return F_HOME;
+  try { return decodeURIComponent(m[1]) || F_HOME; } catch (e) { return F_HOME; }
+}
+
+function fstat(msg, bad) {
+  var el = document.getElementById('fstatus');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'fstatus' + (bad ? ' bad' : '');
+  el.style.display = msg ? 'block' : 'none';   /* 没话说就不占位 */
+}
+
+function fsize(n) {
+  if (n == null) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
+}
+
+function ftime(ms) {
+  if (!ms) return '';
+  var d = new Date(ms);
+  return (d.getMonth() + 1) + '-' + ('0' + d.getDate()).slice(-2) + ' ' +
+         ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+}
+
+function fload(path) {
+  fstat('加载中…');
+  fetch('/files/list?path=' + encodeURIComponent(path), { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.ok) { fstat(d.error || '读取失败', 1); return; }
+      if (!d.isDir) { fload(d.path.replace(/\/[^/]*$/, '') || '/'); return; }
+      fpath = d.path;
+      fparent = d.parent;
+      fentries = d.entries || [];
+      fsel = {};
+      try { location.hash = '#f=' + encodeURIComponent(fpath); } catch (e) { }
+      renderCrumb();
+      renderFlist();
+      renderFsel();
+      fstat(d.truncated ? '目录太大，只显示前 500 项' : '');
+    })
+    .catch(function (e) { fstat('连接失败：' + e.message, 1); });
+}
+
+function renderCrumb() {
+  var box = document.getElementById('crumb');
+  if (!box) return;
+  box.innerHTML = '';
+  var parts = fpath.split('/').filter(Boolean);
+  var acc = '';
+  var root = document.createElement('b');
+  root.textContent = '/';
+  root.onclick = function () { fload('/'); };
+  box.appendChild(root);
+  parts.forEach(function (p) {
+    acc += '/' + p;
+    var sep = document.createElement('i');
+    sep.textContent = '/';
+    box.appendChild(sep);
+    var b = document.createElement('b');
+    b.textContent = p;
+    var target = acc;
+    b.onclick = function () { fload(target); };
+    box.appendChild(b);
+  });
+  box.scrollLeft = box.scrollWidth;      /* 当前目录滚到最右可见 */
+}
+
+function renderFlist() {
+  var box = document.getElementById('flist');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!fentries.length) {
+    box.innerHTML = '<div class="empty">空目录</div>';
+    return;
+  }
+  fentries.forEach(function (e) {
+    var isDir = e.type === 'dir';
+    var row = document.createElement('div');
+    /* 文件夹不参与选中，所以只有文件才加 .on */
+    row.className = 'frow' + (!isDir && fsel[e.path] ? ' on' : '');
+
+    var ic = document.createElement('div');
+    ic.innerHTML = isDir ? F_ICON_DIR : F_ICON_FILE;
+    row.appendChild(ic.firstChild);
+
+    var nm = document.createElement('div');
+    nm.className = 'nm';
+    nm.textContent = e.name;
+    row.appendChild(nm);
+
+    var mt = document.createElement('div');
+    mt.className = 'mt';
+    mt.textContent = isDir ? '' : (ftime(e.mtime) + ' · ' + fsize(e.size));
+    row.appendChild(mt);
+
+    row.onclick = function () {
+      if (isDir) {
+        fload(e.path);
+        return;
+      }
+      /* 文件：点一下就是选中/取消，下载走底部操作条 */
+      if (fsel[e.path]) delete fsel[e.path]; else fsel[e.path] = true;
+      row.classList.toggle('on', !!fsel[e.path]);
+      renderFsel();
+    };
+    box.appendChild(row);
+  });
+}
+
+function fdownload(path) {
+  /* 显式给文件名：手机浏览器对 filename*= 支持不一致，
+   * 不给的话会回退到 URL 末段（/files/get → get.bin） */
+  var name = path.split('/').pop() || 'download';
+  var a = document.createElement('a');
+  a.href = '/files/get?path=' + encodeURIComponent(path);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function renderFsel() {
+  var bar = document.getElementById('fsel');
+  var fab = document.getElementById('fup');
+  if (!bar) return;
+  var n = 0;
+  for (var k in fsel) { if (fsel[k]) n++; }
+  if (!n) {
+    bar.style.display = 'none';
+    if (fab) fab.style.display = '';
+    return;
+  }
+  bar.style.display = 'flex';
+  if (fab) fab.style.display = 'none';   /* 底部条出来了就把 FAB 收起来，免得叠一块 */
+  bar.innerHTML = '<span class="fnum">已选 ' + n + ' 项</span>';
+  var cancel = document.createElement('button');
+  cancel.className = 'fcancel';
+  cancel.textContent = '取消';
+  cancel.onclick = function () {
+    fsel = {};
+    renderFlist();
+    renderFsel();
+  };
+  bar.appendChild(cancel);
+  var del = document.createElement('button');
+  del.className = 'fdel';
+  del.textContent = '删除';
+  del.onclick = fdelete;
+  bar.appendChild(del);
+  var dl = document.createElement('button');
+  dl.className = 'fdl';
+  dl.textContent = '下载';
+  dl.onclick = fdownloadSelected;
+  bar.appendChild(dl);
+}
+
+/* 下载选中的文件（跳过文件夹），多个时错开触发以免被浏览器拦截 */
+function fdownloadSelected() {
+  var files = [];
+  for (var i = 0; i < fentries.length; i++) {
+    var e = fentries[i];
+    if (fsel[e.path] && e.type !== 'dir') files.push(e.path);
+  }
+  if (!files.length) {
+    fstat('选中的都是文件夹，没有可下载的文件', 1);
+    return;
+  }
+  fstat('下载 ' + files.length + ' 个文件…');
+  files.forEach(function (p, i) {
+    setTimeout(function () { fdownload(p); }, i * 350);
+  });
+  setTimeout(function () { fstat(''); }, files.length * 350 + 1200);
+}
+
+function fdelete() {
+  var paths = [];
+  for (var k in fsel) { if (fsel[k]) paths.push(k); }
+  if (!paths.length) return;
+  if (!confirm('确定删除选中的 ' + paths.length + ' 项？删除后不可恢复。')) return;
+  var i = 0, fail = 0;
+  function next() {
+    if (i >= paths.length) {
+      if (fail) fstat('有 ' + fail + ' 项删除失败', 1);
+      fload(fpath);
+      return;
+    }
+    fstat('删除中 ' + (i + 1) + '/' + paths.length + '…');
+    var p = paths[i++];
+    fetch('/files/del?path=' + encodeURIComponent(p), { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (!d.ok) fail++; next(); })
+      .catch(function () { fail++; next(); });
+  }
+  next();
+}
+
+/* 右下角 FAB：上传文件 / 新建文件夹 */
+document.getElementById('fup').addEventListener('click', function (e) {
+  e.stopPropagation();
+  document.getElementById('fsheet').classList.add('on');
+});
+
+document.getElementById('fsheet').addEventListener('click', function (e) {
+  var sheet = this;
+  if (e.target === sheet) {              /* 点遮罩关闭 */
+    sheet.classList.remove('on');
+    return;
+  }
+  var b = e.target.closest ? e.target.closest('button[data-act]') : null;
+  if (!b) return;
+  sheet.classList.remove('on');
+  var act = b.getAttribute('data-act');
+  if (act === 'upload') {
+    document.getElementById('finput').click();
+  } else if (act === 'mkdir') {
+    fmkdir();
+  } else if (act === 'rmdir') {
+    frmdir();
+  }
+});
+
+/* 删掉当前所在的整个文件夹（含内容），成功后跳到上级 */
+function frmdir() {
+  if (!fpath || fpath === '/') return;
+  var name = fpath.split('/').pop() || fpath;
+  if (!confirm('删除文件夹「' + name + '」？\n里面的文件会一起删掉，不可恢复。')) return;
+  fstat('删除中…');
+  fetch('/files/del?path=' + encodeURIComponent(fpath), { method: 'POST' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.ok) { fstat('删除失败：' + (d.error || ''), 1); return; }
+      fload(fparent || '/');
+    })
+    .catch(function (e) { fstat('删除失败：' + e.message, 1); });
+}
+
+function fmkdir() {
+  var name = prompt('新建文件夹');
+  if (!name) return;
+  name = name.trim();
+  if (!name) return;
+  fstat('新建中…');
+  fetch('/files/mkdir?path=' + encodeURIComponent(fpath) +
+        '&name=' + encodeURIComponent(name), { method: 'POST' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.ok) { fstat('新建失败：' + (d.error || ''), 1); return; }
+      fload(fpath);
+    })
+    .catch(function (e) { fstat('新建失败：' + e.message, 1); });
+}
+
+document.getElementById('finput').addEventListener('change', function () {
+  /* FileList 是 live 的：清空 value 会同步把它清空，必须先快照成数组 */
+  var fs = Array.prototype.slice.call(this.files || []);
+  this.value = '';
+  if (!fs.length) return;
+  var i = 0;
+  function next() {
+    if (i >= fs.length) { fload(fpath); return; }
+    var f = fs[i++];
+    fstat('上传中 ' + i + '/' + fs.length + '：' + f.name);
+    var fd = new FormData();
+    fd.append('file', f, f.name);
+    fetch('/files/put?path=' + encodeURIComponent(fpath) +
+          '&name=' + encodeURIComponent(f.name), { method: 'POST', body: fd })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) fstat('上传失败：' + (d.error || f.name), 1);
+        next();
+      })
+      .catch(function (e) { fstat('上传失败：' + e.message, 1); next(); });
+  }
+  next();
+});
+
 if (MOCK) {
   document.querySelector('.tab[data-p="data"]').click();
   document.getElementById('foot').textContent = '预览模式：数据来自 mock.json';
+} else if (/(?:^|[#&])f=/.test(location.hash || '')) {
+  /* hash 里有文件路径说明上回在文件页，刷新后回到那里而不是安装页 */
+  document.querySelector('.tab[data-p="files"]').click();
+} else {
+  /* 其他 tab 也一样：hash 里记着 #p=install|data|api 就回到那一页，没记就默认安装页 */
+  var pm = /[#&]p=([a-z]+)/.exec(location.hash || '');
+  var pb = pm ? document.querySelector('.tab[data-p="' + pm[1] + '"]') : null;
+  (pb || document.querySelector('.tab[data-p="install"]')).click();
 }
+/* 主脚本已经按 hash 切好了，把首帧标记去掉，之后就全由 .on 控制 */
+document.documentElement.removeAttribute('data-tab');
 </script>
 
 <script>

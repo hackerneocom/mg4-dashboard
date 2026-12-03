@@ -148,6 +148,12 @@ final class HttpFeed {
             return;
         }
 
+        /* 文件浏览：服务就在车机上，直接读本地文件系统，不用 adb */
+        if (path.startsWith("/files/")) {
+            handleFiles(s, path.substring(7), query, method, in, hdr);
+            return;
+        }
+
         if (!"GET".equals(method)) {
             send(s, 405, "text/plain; charset=utf-8", "只支持 GET");
             return;
@@ -292,6 +298,331 @@ final class HttpFeed {
         send(s, 200, "application/json; charset=utf-8",
                 "{\"ok\":true,\"size\":" + apk.length + "}");
         Updater.installFile(ctx, f, null);
+    }
+
+    /* ================= 文件浏览 ================= */
+
+    private static final String FILES_HOME = "/sdcard/Download";
+
+    /** 删除保护：这些目录本身不允许删（规范化后比较，/sdcard 会被解成 /storage/emulated/0） */
+    private static final String[] FILES_GUARD = {
+            "/", "/sdcard", "/storage", "/storage/emulated", "/storage/emulated/0",
+            "/storage/self", "/storage/self/primary", "/mnt", "/system", "/vendor",
+            "/data", "/data/media", "/data/media/0", "/sdcard/Download/../..",
+    };
+
+    private void handleFiles(Socket s, String op, String query, String method,
+                             InputStream in, java.util.Map<String, String> hdr) throws IOException {
+        if ("list".equals(op)) {
+            filesList(s, query);
+        } else if ("get".equals(op)) {
+            filesGet(s, query);
+        } else if ("put".equals(op)) {
+            if (!"POST".equals(method)) {
+                send(s, 405, "text/plain; charset=utf-8", "请用 POST 上传");
+                return;
+            }
+            filesPut(s, query, in, hdr);
+        } else if ("del".equals(op)) {
+            if (!"POST".equals(method)) {
+                send(s, 405, "text/plain; charset=utf-8", "请用 POST 删除");
+                return;
+            }
+            filesDel(s, query);
+        } else if ("mkdir".equals(op)) {
+            if (!"POST".equals(method)) {
+                send(s, 405, "text/plain; charset=utf-8", "请用 POST 新建");
+                return;
+            }
+            filesMkdir(s, query);
+        } else {
+            send(s, 404, "text/plain; charset=utf-8", "未知的文件操作");
+        }
+    }
+
+    /** GET /files/list?path= —— 列目录；传进来的是文件就告诉前端去下载 */
+    private void filesList(Socket s, String query) throws IOException {
+        String p = param(query, "path");
+        if (p == null || p.isEmpty()) {
+            p = FILES_HOME;
+        }
+        File dir = new File(p);
+        if (!dir.exists()) {
+            sendJson(s, "{\"ok\":false,\"error\":\"路径不存在\"}");
+            return;
+        }
+        if (!dir.isDirectory()) {
+            sendJson(s, "{\"ok\":true,\"isDir\":false,\"path\":\"" + jsonEsc(p) + "\"}");
+            return;
+        }
+        File[] fs = dir.listFiles();
+        if (fs == null) {
+            sendJson(s, "{\"ok\":false,\"error\":\"没有访问权限（Android 11 起 data/obb 受限）\"}");
+            return;
+        }
+        java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                boolean da = a.isDirectory(), db = b.isDirectory();
+                if (da != db) {
+                    return da ? -1 : 1;
+                }
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+        });
+        boolean trunc = fs.length > 500;
+        int n = Math.min(fs.length, 500);
+        StringBuilder sb = new StringBuilder(4096);
+        sb.append("{\"ok\":true,\"isDir\":true,\"path\":\"").append(jsonEsc(p)).append('"');
+        File par = dir.getParentFile();
+        sb.append(",\"parent\":");
+        sb.append(par == null ? "null" : "\"" + jsonEsc(par.getAbsolutePath()) + "\"");
+        sb.append(",\"truncated\":").append(trunc);
+        sb.append(",\"entries\":[");
+        String base = p.endsWith("/") ? p : p + "/";
+        for (int i = 0; i < n; i++) {
+            File f = fs[i];
+            if (i > 0) {
+                sb.append(',');
+            }
+            boolean d = f.isDirectory();
+            sb.append("{\"name\":\"").append(jsonEsc(f.getName()))
+              .append("\",\"path\":\"").append(jsonEsc(base + f.getName()))
+              .append("\",\"type\":\"").append(d ? "dir" : "file").append('"');
+            if (!d) {
+                sb.append(",\"size\":").append(f.length());
+            }
+            sb.append(",\"mtime\":").append(f.lastModified());
+            sb.append('}');
+        }
+        sb.append("]}");
+        sendJson(s, sb.toString());
+    }
+
+    /** GET /files/get?path= —— 直接吐文件流，支持中文文件名 */
+    private void filesGet(Socket s, String query) throws IOException {
+        String p = param(query, "path");
+        File f = p == null ? null : new File(p);
+        if (f == null || !f.isFile() || !f.canRead()) {
+            send(s, 404, "text/plain; charset=utf-8", "文件不存在或不可读");
+            return;
+        }
+        String raw = f.getName();
+        String name = java.net.URLEncoder.encode(raw, "UTF-8").replace("+", "%20");
+        /* filename= 是给不认 RFC 5987 的旧客户端的 ASCII 兜底（非 ASCII 字符换下划线），
+         * filename*= 才是完整文件名。只给 filename* 的话手机会拿到 get.bin */
+        String ascii = raw.replaceAll("[^\\x20-\\x7e]", "_").replace("\"", "_");
+        StringBuilder h = new StringBuilder();
+        h.append("HTTP/1.1 200 OK\r\n");
+        h.append("Content-Type: application/octet-stream\r\n");
+        h.append("Content-Length: ").append(f.length()).append("\r\n");
+        h.append("Content-Disposition: attachment; filename=\"").append(ascii)
+         .append("\"; filename*=UTF-8''").append(name).append("\r\n");
+        h.append("Access-Control-Allow-Origin: *\r\n");   /* 外部网页也能直接 fetch */
+        h.append("Cache-Control: no-store\r\n");
+        h.append("Connection: close\r\n\r\n");
+        OutputStream out = s.getOutputStream();
+        out.write(h.toString().getBytes("UTF-8"));
+        FileInputStream fis = new FileInputStream(f);
+        try {
+            byte[] b = new byte[32768];
+            int r;
+            while ((r = fis.read(b)) > 0) {
+                out.write(b, 0, r);
+            }
+        } finally {
+            try {
+                fis.close();
+            } catch (Throwable ignore) {
+                // 关不掉也不影响已发出去的数据
+            }
+        }
+        out.flush();
+    }
+
+    /** POST /files/put?path=<目录>&name=<文件名> —— 上传单个文件到指定目录 */
+    private void filesPut(Socket s, String query, InputStream in, java.util.Map<String, String> hdr)
+            throws IOException {
+        String dirPath = param(query, "path");
+        String name = param(query, "name");
+        if (dirPath == null || name == null || name.isEmpty()) {
+            sendJson(s, "{\"ok\":false,\"error\":\"缺少 path 或 name\"}");
+            return;
+        }
+        /* 只取 basename，防止名字里带 ../ 写到别处 */
+        name = name.replace('\\', '/');
+        int sl = name.lastIndexOf('/');
+        if (sl >= 0) {
+            name = name.substring(sl + 1);
+        }
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+            sendJson(s, "{\"ok\":false,\"error\":\"文件名不合法\"}");
+            return;
+        }
+        File dir = new File(dirPath);
+        if (!dir.isDirectory()) {
+            sendJson(s, "{\"ok\":false,\"error\":\"目标不是目录\"}");
+            return;
+        }
+        byte[] body = readBody(s, in, hdr, 200);
+        if (body == null) {
+            sendJson(s, "{\"ok\":false,\"error\":\"请求体读取失败或超过 200MB\"}");
+            return;
+        }
+        byte[] data = extractFile(hdr.get("content-type"), body);
+        if (data == null || data.length == 0) {
+            sendJson(s, "{\"ok\":false,\"error\":\"没收到文件数据\"}");
+            return;
+        }
+        File dst = new File(dir, name);
+        try {
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(dst);
+            try {
+                fos.write(data);
+            } finally {
+                fos.close();
+            }
+        } catch (Throwable t) {
+            sendJson(s, "{\"ok\":false,\"error\":\"写入失败：" + jsonEsc(String.valueOf(t)) + "\"}");
+            return;
+        }
+        Log.e(TAG, "files put " + dst + " " + data.length + "B");
+        sendJson(s, "{\"ok\":true,\"size\":" + data.length + "}");
+    }
+
+    /** POST /files/del?path= —— 删文件或整个目录，命中保护名单直接拒绝 */
+    private void filesDel(Socket s, String query) throws IOException {
+        String p = param(query, "path");
+        if (p == null || p.isEmpty()) {
+            sendJson(s, "{\"ok\":false,\"error\":\"缺少 path\"}");
+            return;
+        }
+        File f = new File(p);
+        String canon;
+        try {
+            canon = f.getCanonicalPath();
+        } catch (Throwable t) {
+            canon = f.getAbsolutePath();
+        }
+        for (String guard : FILES_GUARD) {
+            if (canon.equals(guard)) {
+                sendJson(s, "{\"ok\":false,\"error\":\"系统目录不允许删除\"}");
+                return;
+            }
+        }
+        if (!f.exists()) {
+            sendJson(s, "{\"ok\":false,\"error\":\"路径不存在\"}");
+            return;
+        }
+        boolean ok = deleteTree(f);
+        Log.e(TAG, "files del " + canon + " -> " + ok);
+        sendJson(s, ok ? "{\"ok\":true}"
+                : "{\"ok\":false,\"error\":\"删除失败，可能无权限\"}");
+    }
+
+    /** POST /files/mkdir?path=<父目录>&name=<文件夹名> */
+    private void filesMkdir(Socket s, String query) throws IOException {
+        String dirPath = param(query, "path");
+        String name = param(query, "name");
+        if (dirPath == null || name == null || name.trim().isEmpty()) {
+            sendJson(s, "{\"ok\":false,\"error\":\"缺少 path 或 name\"}");
+            return;
+        }
+        name = name.trim().replace('\\', '/');
+        int sl = name.lastIndexOf('/');
+        if (sl >= 0) {
+            name = name.substring(sl + 1);
+        }
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+            sendJson(s, "{\"ok\":false,\"error\":\"名字不合法\"}");
+            return;
+        }
+        File parent = new File(dirPath);
+        if (!parent.isDirectory()) {
+            sendJson(s, "{\"ok\":false,\"error\":\"当前不是目录\"}");
+            return;
+        }
+        File dst = new File(parent, name);
+        if (dst.exists()) {
+            sendJson(s, "{\"ok\":false,\"error\":\"已经有同名的了\"}");
+            return;
+        }
+        boolean ok = dst.mkdirs();
+        Log.e(TAG, "files mkdir " + dst + " -> " + ok);
+        sendJson(s, ok ? "{\"ok\":true}"
+                : "{\"ok\":false,\"error\":\"新建失败，可能无权限\"}");
+    }
+
+    private static boolean deleteTree(File f) {
+        if (f.isDirectory()) {
+            File[] cs = f.listFiles();
+            if (cs != null) {
+                for (File c : cs) {
+                    deleteTree(c);
+                }
+            }
+        }
+        return f.delete();
+    }
+
+    /** 按 Content-Length 读完请求体；处理 Expect: 100-continue，超限返回 null */
+    private static byte[] readBody(Socket s, InputStream in, java.util.Map<String, String> hdr,
+                                   int maxMb) throws IOException {
+        int len;
+        try {
+            len = Integer.parseInt(hdr.containsKey("content-length")
+                    ? hdr.get("content-length").trim() : "0");
+        } catch (Throwable t) {
+            len = 0;
+        }
+        if (len <= 0 || len > maxMb * 1024 * 1024) {
+            return null;
+        }
+        String expect = hdr.get("expect");
+        if (expect != null && expect.toLowerCase().contains("100-continue")) {
+            OutputStream eo = s.getOutputStream();
+            eo.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes("UTF-8"));
+            eo.flush();
+        }
+        byte[] body = new byte[len];
+        int off = 0;
+        while (off < len) {
+            int n = in.read(body, off, len - off);
+            if (n <= 0) {
+                break;
+            }
+            off += n;
+        }
+        return off < len ? null : body;
+    }
+
+    private static void sendJson(Socket s, String body) throws IOException {
+        send(s, 200, "application/json; charset=utf-8", body);
+    }
+
+    /** JSON 字符串转义：文件名里可能有引号、反斜杠、换行 */
+    private static String jsonEsc(String v) {
+        if (v == null) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder(v.length() + 8);
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            switch (c) {
+                case '"': b.append("\\\""); break;
+                case '\\': b.append("\\\\"); break;
+                case '\n': b.append("\\n"); break;
+                case '\r': b.append("\\r"); break;
+                case '\t': b.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        b.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        b.append(c);
+                    }
+            }
+        }
+        return b.toString();
     }
 
     /** multipart 取第一个文件；不是 multipart 就把整个 body 当文件。 */

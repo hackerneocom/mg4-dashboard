@@ -12,15 +12,18 @@
 """
 
 import argparse
+import atexit
 import hashlib
 import http.server
 import json
 import math
 import os
+import shutil
 import signal
 import socketserver
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 
@@ -632,6 +635,106 @@ INDEX = """<!DOCTYPE html>
 """
 
 
+# ---------------- 文件浏览 mock ----------------
+# /files/* 在本地映射到一个临时目录，预置几个假文件，浏览/下载/上传/删除都能完整走
+_FS_ROOT = None
+
+# 和 HttpFeed.FILES_GUARD 保持一致：这些目录本身不允许删
+_FS_GUARD = {"/", "/sdcard", "/storage", "/storage/emulated", "/storage/emulated/0",
+             "/storage/self", "/storage/self/primary", "/mnt", "/system", "/vendor",
+             "/data", "/data/media", "/data/media/0"}
+
+
+def fs_root():
+    global _FS_ROOT
+    if _FS_ROOT is None:
+        d = tempfile.mkdtemp(prefix="ovdash-fs-")
+        base = os.path.join(d, "sdcard", "Download")
+        os.makedirs(os.path.join(base, "子目录"), exist_ok=True)
+        os.makedirs(os.path.join(d, "sdcard", "Android", "data", "com.zone.hmi"), exist_ok=True)
+        for name, text in {
+            "readme.txt": "这是本地预览的假文件。\n",
+            "测试 文件.txt": "文件名带空格和中文，用来验证 URL 编码。\n",
+            "子目录/inner.txt": "子目录里的文件。\n",
+        }.items():
+            with open(os.path.join(base, name), "w", encoding="utf-8") as fh:
+                fh.write(text)
+        with open(os.path.join(base, "app-debug.apk"), "wb") as fh:
+            fh.write(b"PK\x03\x04" + bytes(8188))
+        _FS_ROOT = d
+        atexit.register(lambda: shutil.rmtree(d, ignore_errors=True))
+    return _FS_ROOT
+
+
+def fs_real(path):
+    """把 /sdcard/... 映射到临时目录下，越界返回 None"""
+    root = os.path.abspath(fs_root())
+    p = (path or "/").strip() or "/"
+    if not p.startswith("/"):
+        p = "/" + p
+    real = os.path.abspath(os.path.join(root, os.path.normpath(p).lstrip("/")))
+    if real != root and not real.startswith(root + os.sep):
+        return None
+    return real
+
+
+def fs_list(path):
+    real = fs_real(path)
+    if not real or not os.path.exists(real):
+        return {"ok": False, "error": "路径不存在"}
+    if not os.path.isdir(real):
+        return {"ok": True, "isDir": False, "path": path}
+    entries = []
+    for n in os.listdir(real):
+        fp = os.path.join(real, n)
+        try:
+            st = os.stat(fp)
+        except OSError:
+            continue
+        isdir = os.path.isdir(fp)
+        e = {
+            "name": n,
+            "path": (path.rstrip("/") or "") + "/" + n,
+            "type": "dir" if isdir else "file",
+            "mtime": int(st.st_mtime * 1000),
+        }
+        if not isdir:
+            e["size"] = st.st_size
+        entries.append(e)
+    entries.sort(key=lambda e: (0 if e["type"] == "dir" else 1, e["name"].lower()))
+    parent = os.path.dirname(path.rstrip("/")) or None
+    return {"ok": True, "isDir": True, "path": path, "parent": parent,
+            "truncated": False, "entries": entries}
+
+
+def parse_multipart(body, boundary):
+    """返回 [(name, filename, data)]，只处理普通字段和文件字段"""
+    out = []
+    delim = b"--" + boundary
+    for seg in body.split(delim):
+        if not seg or seg.startswith(b"--"):
+            continue
+        if seg.startswith(b"\r\n"):
+            seg = seg[2:]
+        if seg.endswith(b"\r\n"):
+            seg = seg[:-2]
+        if b"\r\n\r\n" not in seg:
+            continue
+        head, data = seg.split(b"\r\n\r\n", 1)
+        name = filename = None
+        for line in head.split(b"\r\n"):
+            if not line.lower().startswith(b"content-disposition:"):
+                continue
+            for part in line.decode("utf-8", "replace").split(";"):
+                part = part.strip()
+                if part.startswith("name="):
+                    name = part[5:].strip('"')
+                elif part.startswith("filename="):
+                    filename = part[9:].strip('"')
+        out.append((name, filename, data))
+    return out
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass  # 安静点，只在出错时关心
@@ -645,10 +748,116 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_json(self, obj, code=200):
+        self.send_text(json.dumps(obj, ensure_ascii=False), code=code,
+                       ctype="application/json; charset=utf-8")
+
+    def send_bytes(self, data, ctype, filename=None):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        if filename:
+            self.send_header("Content-Disposition",
+                             "attachment; filename*=UTF-8''" + urllib.parse.quote(filename))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(u.query)
+        path = u.path
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+
+        if path == "/files/put":
+            dirp = (q.get("path") or ["/sdcard/Download"])[0]
+            name = (q.get("name") or [""])[0]
+            real_dir = fs_real(dirp)
+            if not real_dir or not os.path.isdir(real_dir):
+                self.send_json({"ok": False, "error": "目标不是目录"})
+                return
+            name = os.path.basename(name.replace("\\", "/"))
+            if not name:
+                self.send_json({"ok": False, "error": "文件名不合法"})
+                return
+            ctype = self.headers.get("Content-Type", "")
+            data = None
+            if "multipart/" in ctype:
+                bi = ctype.find("boundary=")
+                if bi >= 0:
+                    boundary = ctype[bi + 9:].strip('"').encode()
+                    for _n, _f, d in parse_multipart(body, boundary):
+                        data = d
+                        break
+            else:
+                data = body
+            if data is None:
+                self.send_json({"ok": False, "error": "没收到文件数据"})
+                return
+            with open(os.path.join(real_dir, name), "wb") as fh:
+                fh.write(data)
+            self.send_json({"ok": True, "size": len(data)})
+            return
+
+        if path == "/files/mkdir":
+            dirp = (q.get("path") or [""])[0]
+            name = (q.get("name") or [""])[0].strip()
+            real_dir = fs_real(dirp)
+            if not real_dir or not os.path.isdir(real_dir):
+                self.send_json({"ok": False, "error": "当前不是目录"})
+                return
+            name = os.path.basename(name.replace("\\", "/"))
+            if not name or name in (".", ".."):
+                self.send_json({"ok": False, "error": "名字不合法"})
+                return
+            dst = os.path.join(real_dir, name)
+            if os.path.exists(dst):
+                self.send_json({"ok": False, "error": "已经有同名的了"})
+                return
+            os.makedirs(dst)
+            self.send_json({"ok": True})
+            return
+
+        if path == "/files/del":
+            p = (q.get("path") or [""])[0]
+            real = fs_real(p)
+            if not real or not os.path.exists(real):
+                self.send_json({"ok": False, "error": "路径不存在"})
+                return
+            norm = os.path.normpath(p or "/")
+            if norm in _FS_GUARD or real == os.path.abspath(fs_root()):
+                self.send_json({"ok": False, "error": "系统目录不允许删除"})
+                return
+            if os.path.isdir(real):
+                shutil.rmtree(real)
+            else:
+                os.remove(real)
+            self.send_json({"ok": True})
+            return
+
+        self.send_text("404", code=404)
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         path = u.path
+
+        if path == "/files/list":
+            p = (q.get("path") or ["/sdcard/Download"])[0]
+            self.send_json(fs_list(p))
+            return
+
+        if path == "/files/get":
+            p = (q.get("path") or [""])[0]
+            real = fs_real(p)
+            if not real or not os.path.isfile(real):
+                self.send_text("文件不存在", code=404, ctype="text/plain; charset=utf-8")
+                return
+            with open(real, "rb") as fh:
+                data = fh.read()
+            self.send_bytes(data, "application/octet-stream", os.path.basename(real))
+            return
 
         if path == "/":
             pages = list_pages()
