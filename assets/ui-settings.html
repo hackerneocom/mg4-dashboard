@@ -335,10 +335,14 @@
       <div id="screens"></div>
 
       <div class="box">
-        <div class="box-h"><div class="box-t">数据采集</div></div>
+        <div class="box-h"><div class="box-t">交互</div></div>
         <div class="row">
           <div class="k">采样周期</div>
           <div class="v"><span class="seg" id="refresh"></span></div>
+        </div>
+        <div class="row">
+          <div class="k">触摸支持</div>
+          <div class="v" id="overlay-click"></div>
         </div>
       </div>
 
@@ -470,6 +474,8 @@ var dirty = false;
 var tripMode = 'seg', tripPage = 1, tripSize = 12, tripTotal = 0;
 /* 屏幕配置的快照：保存时比一下，没改屏幕就走轻量重载，别把曲线清掉 */
 var screensSnap = '';
+/* 触摸开关改了要重建浮层（改 FLAG_NOT_TOUCHABLE），走 full 重载 */
+var clickSnap = false;
 
 function fullPath(h) {
   if (!h) return '';
@@ -653,6 +659,13 @@ function renderConfig() {
   segFill('refresh', [[500, '0.5秒'], [1000, '1秒'], [2000, '2秒'], [5000, '5秒']],
     function () { return cfg.refresh; },
     function (v) { cfg.refresh = v; markDirty(); });
+
+  var oc = document.getElementById('overlay-click');
+  oc.innerHTML = '';
+  oc.appendChild(mkSwitch(!!cfg.overlayClickable, function (v) {
+    cfg.overlayClickable = v;
+    markDirty();
+  }));
 
   segFill('trip-store', [['internal', '内部存储'], ['usb', 'U 盘']],
     function () { return cfg.trip.storage; },
@@ -1326,8 +1339,8 @@ function drawChart(id, pts, idx, color, scale, step, minSpan, noNeg) {
 /* ---------- 保存 ---------- */
 function saveAll() {
   var err;
-  /* 屏幕改了才需要重建 WebView，其余项走轻量重载，别把曲线清掉 */
-  var full = JSON.stringify(cfg.screens) !== screensSnap;
+  /* 屏幕或触摸开关改了才需要重建 WebView，其余项走轻量重载，别把曲线清掉 */
+  var full = JSON.stringify(cfg.screens) !== screensSnap || !!cfg.overlayClickable !== clickSnap;
   try {
     cfg.refresh = parseInt(cfg.refresh, 10) || 1000;
     err = dash.save(JSON.stringify(cfg), full);
@@ -1338,6 +1351,7 @@ function saveAll() {
     toast('保存失败：' + err, true);
   } else {
     screensSnap = JSON.stringify(cfg.screens);
+    clickSnap = !!cfg.overlayClickable;
     clearDirty();
     toast('已保存');
   }
@@ -1362,6 +1376,7 @@ function load() {
   if (!cfg.refresh) cfg.refresh = 1000;
   if (!cfg.trip) cfg.trip = { enabled: true, storage: 'internal', retainDays: 90, flushSec: 30 };
   screensSnap = JSON.stringify(cfg.screens);
+  clickSnap = !!cfg.overlayClickable;
 
   renderConfig();
   renderHttp();

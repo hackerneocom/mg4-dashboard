@@ -21,6 +21,8 @@ final class Config {
     int topCheckMs = 500;
     /** 只读 HTTP 接口：默认打开，设置页可以关。 */
     boolean httpEnabled = true;
+    /** 浮层是否可点击：默认关（保持原样点不动）；开了去掉 FLAG_NOT_TOUCHABLE，由页面自己处理点击。 */
+    boolean overlayClickable = false;
     int httpPort = 8090;
     /** 安装 APK 时指定的 installer 包名：车机 launcher 只认商店装出来的包。
      *  商店改名或者不需要桌面图标时可以改这里，不用重新编译。 */
@@ -93,6 +95,7 @@ final class Config {
         c.screens.clear();
         c.refresh = o.optInt("refresh", c.refresh);
         c.topCheckMs = o.optInt("topCheckMs", c.topCheckMs);
+        c.overlayClickable = o.optBoolean("overlayClickable", c.overlayClickable);
         JSONObject h = o.optJSONObject("http");
         if (h != null) {
             c.httpEnabled = h.optBoolean("enabled", c.httpEnabled);
@@ -142,6 +145,7 @@ final class Config {
             JSONObject o = new JSONObject();
             o.put("refresh", refresh);
             o.put("topCheckMs", topCheckMs);
+            o.put("overlayClickable", overlayClickable);
             JSONObject h = new JSONObject();
             h.put("enabled", httpEnabled);
             h.put("port", httpPort);

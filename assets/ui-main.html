@@ -207,18 +207,24 @@ function bearingText(b) {
    ========================================================================== */
 var petBreath = 0;
 var petPX = null, petPY = null, LAST_DT = 0.033;
+var PET_R = 32;                       /* 宠物命中/绘制半径 */
+var petUserMoved = false;             /* 用户拖过就不再自动归位 */
+var petFocus = false;                 /* 专注模式：只画宠物 */
+var petHit = null;                     /* 当前宠物可点区域（相对锚点的矩形），绘制时更新 */
 
 /* 宠物固定在轨迹卡（罗盘）左下角，不再沿轨迹满屏遛弯。
  * extraTilt 传 0：头只跟方向盘（drawPet 内部那一路），不再叠加移动方向，
  * 否则打方向盘和"走路歪头"两种旋转混在一起，看不出是跟着方向盘转。 */
 function drawPetFixed() {
-  var R = 32;
+  var R = PET_R;
   var tx = COL2_X + R + 22;
   var ty = PLOT_BOT - R - 20;
   if (petPX === null) { petPX = tx; petPY = ty; }
-  var k = 1 - Math.pow(0.06, LAST_DT || 0.033);
-  petPX += (tx - petPX) * Math.min(0.5, k);
-  petPY += (ty - petPY) * Math.min(0.5, k);
+  if (!petUserMoved) {                 /* 用户没拖过才回到默认左下角 */
+    var k = 1 - Math.pow(0.06, LAST_DT || 0.033);
+    petPX += (tx - petPX) * Math.min(0.5, k);
+    petPY += (ty - petPY) * Math.min(0.5, k);
+  }
   drawPet(petPX, petPY, R, 0);
 }
 
@@ -250,13 +256,21 @@ function drawPet(x, y, R, extraTilt) {
   var br = asleep ? 1 + Math.sin(petBreath * Math.PI) * 0.008 : 1;
   ctx.scale(br, br);
 
-  /* 脸 + 耳：优先用 Download 的 pet.png，没有则画原来的纯线条外框 */
+  /* 脸 + 耳：自定义 PNG 时头方块显示直径 3.5R，五官跟着头方块缩放；否则画原线条脸。
+   * 头方块 = 图片短边见方的区域：竖图在顶部居中、横图在左边居中、方图整张。 */
+  var hr = R;                                          /* 五官用的头半径 */
   if (PET_CUSTOM_OK) {
-    var sz = R * 2.6;                                  /* 图片边长 2.6R：脸宽约占 77% */
-    ctx.globalAlpha = asleep ? 0.55 : 1;               /* 闭眼时底图变淡 */
-    ctx.drawImage(PET_CUSTOM, -sz / 2, -sz / 2, sz, sz);
-    ctx.globalAlpha = 1;
+    var iw = PET_CUSTOM.naturalWidth, ih = PET_CUSTOM.naturalHeight;
+    var s = Math.min(iw, ih);                          /* 短边 = 头方块边长 */
+    hr = R * 1.75;                                     /* 头方块显示半径 */
+    var k = 2 * hr / s;                                 /* 图片 -> 画布缩放 */
+    /* 头方块中心在图片里的像素位置 */
+    var hcx = ih > iw ? iw / 2 : (iw > ih ? s / 2 : iw / 2);
+    var hcy = ih > iw ? s / 2 : (iw > ih ? ih / 2 : ih / 2);
+    ctx.drawImage(PET_CUSTOM, -hcx * k, -hcy * k, iw * k, ih * k);  /* 完全按图片原样绘制 */
+    petHit = { x: -hcx * k, y: -hcy * k, w: iw * k, h: ih * k };
   } else {
+    petHit = null;                       /* 回退线条脸用圆形热区 */
     ctx.beginPath();
     ctx.ellipse(0, 0, R, R * 0.94, 0, 0, Math.PI * 2);
     ctx.strokeStyle = col + (asleep ? '.45)' : '.90)');
@@ -277,10 +291,10 @@ function drawPet(x, y, R, extraTilt) {
   }
 
   /* 眼睛 */
-  var look = rev ? -R * 0.34 : steer / 510 * R * 0.30;
+  var look = rev ? -hr * 0.34 : steer / 510 * hr * 0.30;
   var ex = Math.min(1, spd / 130);
-  var er = R * (0.112 + ex * 0.098);
-  var ey = -R * 0.10, gap = R * 0.42;
+  var er = hr * (0.112 + ex * 0.098);
+  var ey = -hr * 0.10, gap = hr * 0.42;
   var lid = tired ? 0.34 : low ? 0.66 : half ? 0.86 : 1;
 
   [-1, 1].forEach(function (d) {
@@ -290,7 +304,7 @@ function drawPet(x, y, R, extraTilt) {
       if (asleep) { ctx.moveTo(px - er, ey); ctx.quadraticCurveTo(px, ey + er * 0.72, px + er, ey); }
       else { ctx.moveTo(px - er, ey); ctx.lineTo(px + er, ey); }
       ctx.strokeStyle = col + '.80)';
-      ctx.lineWidth = R * 0.026;
+      ctx.lineWidth = hr * 0.026;
       ctx.lineCap = 'round';
       ctx.stroke();
     } else {
@@ -322,54 +336,54 @@ function drawPet(x, y, R, extraTilt) {
   if (!asleep && !neutral) {
     [-1, 1].forEach(function (d) {
       ctx.beginPath();
-      ctx.ellipse(d * R * 0.60, R * 0.14, R * 0.14, R * 0.085, 0, 0, Math.PI * 2);
+      ctx.ellipse(d * hr * 0.60, hr * 0.14, hr * 0.14, hr * 0.085, 0, 0, Math.PI * 2);
       ctx.fillStyle = col + '.38)';
       ctx.fill();
     });
   }
 
   /* 嘴 */
-  var my = R * 0.40;
+  var my = hr * 0.40;
   ctx.strokeStyle = col + (asleep ? '.60)' : '.90)');
-  ctx.lineWidth = R * 0.026;
+  ctx.lineWidth = hr * 0.026;
   ctx.lineCap = 'round';
   ctx.beginPath();
   if (asleep) {
-    ctx.moveTo(-R * 0.11, my);
-    ctx.quadraticCurveTo(0, my + R * 0.06, R * 0.11, my);
+    ctx.moveTo(-hr * 0.11, my);
+    ctx.quadraticCurveTo(0, my + hr * 0.06, hr * 0.11, my);
     ctx.stroke();
   } else if (neutral) {
-    ctx.moveTo(-R * 0.09, my);
-    ctx.lineTo(R * 0.09, my);
+    ctx.moveTo(-hr * 0.09, my);
+    ctx.lineTo(hr * 0.09, my);
     ctx.stroke();
   } else if (rev) {
-    ctx.ellipse(0, my, R * 0.085, R * 0.10, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, my, hr * 0.085, hr * 0.10, 0, 0, Math.PI * 2);
     ctx.stroke();
   } else if (ex > 0.34) {
-    ctx.ellipse(0, my, R * (0.090 + ex * 0.060), R * (0.070 + ex * 0.095), 0, 0, Math.PI * 2);
+    ctx.ellipse(0, my, hr * (0.090 + ex * 0.060), hr * (0.070 + ex * 0.095), 0, 0, Math.PI * 2);
     ctx.stroke();
   } else if (tired) {
-    ctx.moveTo(-R * 0.15, my + R * 0.05);
-    ctx.quadraticCurveTo(0, my - R * 0.05, R * 0.15, my + R * 0.05);
+    ctx.moveTo(-hr * 0.15, my + hr * 0.05);
+    ctx.quadraticCurveTo(0, my - hr * 0.05, hr * 0.15, my + hr * 0.05);
     ctx.stroke();
   } else if (low) {
-    ctx.moveTo(-R * 0.13, my);
-    ctx.lineTo(R * 0.13, my);
+    ctx.moveTo(-hr * 0.13, my);
+    ctx.lineTo(hr * 0.13, my);
     ctx.stroke();
   } else {
-    ctx.arc(0, my - R * 0.14, R * 0.20, Math.PI * 0.22, Math.PI * 0.78);
+    ctx.arc(0, my - hr * 0.14, hr * 0.20, Math.PI * 0.22, Math.PI * 0.78);
     ctx.stroke();
   }
 
   /* Zzz */
   if (asleep) {
-    ctx.font = '600 ' + (R * 0.34) + 'px -apple-system, sans-serif';
+    ctx.font = '600 ' + (hr * 0.34) + 'px -apple-system, sans-serif';
     ctx.fillStyle = col + '.50)';
     ctx.textAlign = 'left';
     for (var i = 0; i < 3; i++) {
       var a = (petBreath * 0.5 + i * 0.42) % 1;
       ctx.globalAlpha = 0.65 * (1 - a);
-      ctx.fillText('z', R * 0.70 + a * R * 0.30, -R * 0.62 - a * R * 0.55);
+      ctx.fillText('z', hr * 0.70 + a * hr * 0.30, -hr * 0.62 - a * hr * 0.55);
     }
     ctx.globalAlpha = 1;
   }
@@ -578,10 +592,12 @@ function drawInfo() {
 function draw() {
   ctx.clearRect(0, 0, W, H);
 
-  drawSeries(SERIES[0], COL1_X, PLOT_TOP, COL1_W, CARD_H);
-  drawSeries(SERIES[1], COL1_X, PLOT_TOP + CARD_H + GAP, COL1_W, CARD_H);
-  drawCompass(COL2_X, PLOT_TOP, COL2_W, PLOT_BOT - PLOT_TOP);
-  drawInfo();
+  if (!petFocus) {
+    drawSeries(SERIES[0], COL1_X, PLOT_TOP, COL1_W, CARD_H);
+    drawSeries(SERIES[1], COL1_X, PLOT_TOP + CARD_H + GAP, COL1_W, CARD_H);
+    drawCompass(COL2_X, PLOT_TOP, COL2_W, PLOT_BOT - PLOT_TOP);
+    drawInfo();
+  }
   drawPetFixed();
 }
 
@@ -657,6 +673,66 @@ window.onData = function (d) {
     if (samples.length > MAX_SAMPLES) samples.splice(0, 2000);
   }
 };
+
+
+/* ---- 宠物触摸：拖动 + 点击切换专注模式 ----
+ * CSS 尺寸和 canvas 内部坐标不一致，触摸点按缩放比换算。
+ * 位移/时长都小的算点击，否则算拖动，避免拖完误触发切换。 */
+(function () {
+  var dragging = false, moved = false;
+  var startX = 0, startY = 0, startT = 0, offX = 0, offY = 0;
+
+  function pt(e) {
+    var r = cvs.getBoundingClientRect();
+    var t = e.touches && e.touches[0] ? e.touches[0] : e.changedTouches[0];
+    return {
+      x: (t.clientX - r.left) / r.width * W,
+      y: (t.clientY - r.top) / r.height * H
+    };
+  }
+  function onPet(p) {
+    var x = p.x - petPX, y = p.y - petPY;
+    if (petHit) {
+      return x >= petHit.x && x <= petHit.x + petHit.w
+          && y >= petHit.y && y <= petHit.y + petHit.h;
+    }
+    return x * x + y * y <= (PET_R * 1.5) * (PET_R * 1.5);
+  }
+
+  cvs.addEventListener('touchstart', function (e) {
+    var p = pt(e);
+    if (!onPet(p)) return;
+    dragging = true;
+    moved = false;
+    startX = p.x; startY = p.y; startT = Date.now();
+    offX = petPX - p.x; offY = petPY - p.y;
+    e.preventDefault();
+  }, { passive: false });
+
+  cvs.addEventListener('touchmove', function (e) {
+    if (!dragging) return;
+    var p = pt(e);
+    if (Math.abs(p.x - startX) + Math.abs(p.y - startY) > 8) moved = true;
+    petPX = p.x + offX;
+    petPY = p.y + offY;
+    petUserMoved = true;
+    /* 按可点区域的半宽/半高限制，别让整张图拖出屏幕 */
+    var hw = petHit ? petHit.w / 2 : PET_R;
+    var hh = petHit ? petHit.h / 2 : PET_R;
+    petPX = Math.max(hw, Math.min(W - hw, petPX));
+    petPY = Math.max(hh, Math.min(H - hh, petPY));
+    e.preventDefault();
+  }, { passive: false });
+
+  cvs.addEventListener('touchend', function (e) {
+    if (!dragging) return;
+    dragging = false;
+    if (!moved && Date.now() - startT < 400) {
+      petFocus = !petFocus;            /* 点击切换专注模式 */
+    }
+    e.preventDefault();
+  }, { passive: false });
+})();
 
 })();
 </script>
