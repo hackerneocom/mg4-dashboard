@@ -19,7 +19,17 @@ var cvs = document.getElementById('c');
 cvs.width = W; cvs.height = H;
 var ctx = cvs.getContext('2d');
 /* 触摸开启时窗口下移 69 物理(61CSS)，canvas 上移补偿；关闭时保持 0 */
-if (/[?&]cropped=1/.test(location.search)) cvs.style.top = '-61px';
+var PET_CROPPED = /[?&]cropped=1/.test(location.search);   /* 触摸开：窗口裁到 46~513 */
+if (PET_CROPPED) cvs.style.top = '-61px';
+
+/* 把宠物中心钳在可见区边界：允许图片一半出界（能拖到边），但整只不会消失 */
+function clampPet() {
+  if (petPX === null) return;
+  var top = PET_CROPPED ? 46 : 0;
+  var bot = PET_CROPPED ? 513 : 660;
+  petPX = Math.max(0, Math.min(W, petPX));
+  petPY = Math.max(top, Math.min(bot, petPY));
+}
 
 /* ---- 卡片布局 ---- */
 var PAD = 25;
@@ -225,6 +235,7 @@ function loadPetPos() {
       petPX = p.x; petPY = p.y; petUserMoved = true;
     }
     petFocus = localStorage.getItem('petFocus') === '1';
+    clampPet();                        /* 旧坐标可能落在当前不可见区，钳回来 */
   } catch (e) { /* file:// 下 localStorage 可能被禁，忽略 */ }
 }
 function savePetPos() {
@@ -276,8 +287,6 @@ function drawPet(x, y, R, extraTilt) {
   ctx.save();
   ctx.translate(x, y + dy);
   ctx.rotate(tilt);
-  var br = asleep ? 1 + Math.sin(petBreath * Math.PI) * 0.008 : 1;
-  ctx.scale(br, br);
 
   /* 脸 + 耳：自定义 PNG 时头方块显示直径 3.5R，五官跟着头方块缩放；否则画原线条脸。
    * 头方块 = 图片短边见方的区域：竖图在顶部居中、横图在左边居中、方图整张。 */
@@ -312,6 +321,10 @@ function drawPet(x, y, R, extraTilt) {
       ctx.stroke();
     });
   }
+
+  /* 呼吸缩放只作用于五官，底图不缩放：否则底图边缘在亚像素间抖动，出现闪烁的细线 */
+  var br = asleep ? 1 + Math.sin(petBreath * Math.PI) * 0.008 : 1;
+  ctx.scale(br, br);
 
   /* 眼睛 */
   var look = rev ? -hr * 0.34 : steer / 510 * hr * 0.30;
@@ -739,6 +752,7 @@ window.onData = function (d) {
     petPX = p.x + offX;
     petPY = p.y + offY;
     petUserMoved = true;
+    clampPet();                        /* 不让拖进不可见区 */
     e.preventDefault();
   }, { passive: false });
 
