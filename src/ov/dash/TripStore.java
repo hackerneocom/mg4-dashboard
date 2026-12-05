@@ -615,51 +615,6 @@ final class TripStore {
         }
     }
 
-    /** 把 trip 表导成 JSONL（除回惯用单位）。服务启动时做一次，落到 Download。 */
-    synchronized boolean backup(File out) {
-        if (db == null) {
-            return false;
-        }
-        FileOutputStream fos = null;
-        try {
-            fos = new FileOutputStream(out);
-            OutputStreamWriter w = new OutputStreamWriter(fos, "UTF-8");
-            w.write("{\"schema\":" + SCHEMA + ",\"at\":" + System.currentTimeMillis() + "}\n");
-            Cursor c = db.rawQuery("SELECT id,day,start_ts,end_ts,trip1,aec,wh,soc_a,soc_b,dur_s"
-                    + " FROM trip ORDER BY id", null);
-            while (c.moveToNext()) {
-                JSONObject r = new JSONObject();
-                r.put("id", c.getLong(0));
-                r.put("day", c.getInt(1));
-                r.put("start", c.getLong(2));
-                r.put("end", c.getLong(3));
-                r.put("trip1", c.isNull(4) ? 0 : c.getInt(4) / (double) F);
-                r.put("aec", c.isNull(5) ? 0 : c.getInt(5) / (double) F);
-                r.put("wh", c.isNull(6) ? JSONObject.NULL : (Object) (c.getLong(6) / (double) F));
-                r.put("soc_a", c.isNull(7) ? 0 : c.getInt(7) / (double) F);
-                r.put("soc_b", c.isNull(8) ? 0 : c.getInt(8) / (double) F);
-                r.put("dur", c.isNull(9) ? 0 : c.getLong(9));
-                w.write(r.toString());
-                w.write("\n");
-            }
-            c.close();
-            w.flush();
-            w.close();
-            Log.e(TAG, "trip backup -> " + out);
-            return true;
-        } catch (Throwable t) {
-            Log.e(TAG, "trip backup fail: " + t);
-            try {
-                if (fos != null) {
-                    fos.close();
-                }
-            } catch (Throwable ignore) {
-                // ignore
-            }
-            return false;
-        }
-    }
-
     /** 20261130 */
     static int dayOf(long ts) {
         java.util.Calendar c = java.util.Calendar.getInstance();

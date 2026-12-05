@@ -233,8 +233,7 @@ dev/push-page.sh assets/ui-main.html
   两张表 `trip`（行程汇总）和 `point`（秒级点）；坐标存 ×1e7 整数，其余车机信号存原始 float
 - **写入**：点先进内存缓冲，每 `flushSec` 秒批量提交一次，挂 P 档立即 flush
 - **滚动**：只删 `point` 里超过 `retainDays` 的数据，`trip` 永不删
-- **备份**：服务启动时把 `trip` 导成 `Download/ov.dash/trips.jsonl`；
-  设置页「配置 → 行程记录」里的两个按钮可以把整个数据目录同步到 `Download/ov.dash/`，或反向导入（导入后服务自动重启，`keys.txt` 也会重新加载）
+- **备份**：设置页「配置 → 行程记录」里的两个按钮可以把整个数据目录同步到 `Download/ov.dash/`，或反向导入（导入后服务自动重启，`keys.txt` 也会重新加载）
 
 档位编码按这台车机实测的顺序编码：`GEAR` 的 **P=2 / R=3 / N=4 / D=5**（`ORG_GEAR` 恒为 GEAR-1）。
 换车或换固件后对不上，改 `trip.gearP` / `trip.gearD` 即可。

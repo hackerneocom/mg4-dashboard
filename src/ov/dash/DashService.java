@@ -715,21 +715,7 @@ public class DashService extends Service {
         if (ts.open(f)) {
             ts.trim(cfg.tripRetainDays);
             tripStore = ts;
-            backupTrips();
         }
-    }
-
-    /** 服务启动时把 trip 表导一份 JSONL 到 Download/ov.dash——media 目录卸载就没了，这个不会。 */
-    private void backupTrips() {
-        if (tripStore == null) {
-            return;
-        }
-        File dir = Paths.backupDir();
-        if (!dir.exists() && !dir.mkdirs()) {
-            Log.e(TAG, "backup dir fail: " + dir);
-            return;
-        }
-        tripStore.backup(new File(dir, "trips.jsonl"));
     }
 
     /** 每秒喂一次行程库：判档位、记点。只在行程中记。 */
@@ -935,7 +921,7 @@ public class DashService extends Service {
         }
 
         /* Download/ov.dash：目录不存在、或存在但里面一个 html 都没有，才复制一份。
-         * 不能只看目录存不存在 —— backupTrips() 每次启动都会往里写 trips.jsonl，
+         * 不能只看目录存不存在 —— 曾经 backupTrips() 每次启动都往里写 trips.jsonl，
          * 目录会被它先建出来，两个 html 就永远不会被复制（实测就卡在这个坑里）。
          * 一旦目录里有 html 就一个字节不碰，用户怎么改都保留。 */
         File dlDir = new File(
