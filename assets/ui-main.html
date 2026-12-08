@@ -72,9 +72,9 @@ var TOP_Y = 46;          /* 顶部让出状态栏 */
 var BOT_Y = 513;         /* 底部留白：比原位置向上 15px */
 var GAP = 14;
 var INFO_H = 46;
-var CARD_W = 270;        /* 左侧快捷卡片宽度，canvas 里只是让位，卡片本身是 HTML */
+var QC_W = 270;          /* 左侧快捷卡片宽度，仪表列给它让位 */
 
-var COL1_X = PAD + CARD_W + GAP, COL1_W = 470;
+var COL1_X = PAD + QC_W + GAP, COL1_W = 470;
 var COL2_X = COL1_X + COL1_W + GAP, COL2_W = W - PAD - (COL1_X + COL1_W + GAP);
 var PLOT_TOP = TOP_Y;
 var PLOT_BOT = BOT_Y - INFO_H - GAP;
@@ -665,7 +665,7 @@ function drawInfo() {
 /* ---- 快捷卡片：和速度/电流/轨迹一样直接画在 canvas 里 ----
    坐标就是 1280×660 设计坐标，跟着 fitCanvas 一起缩放，不用管 z-index / pointer-events；
    宠物在 draw() 末尾画，天然盖在卡片之上。 */
-var CARD_X = 25, CARD_Y = 46, CARD_W = 270, CARD_H = 407;
+var QC_X = 25, QC_Y = 46, QC_H = 407;   /* QC_W 在布局常量里 */
 var CARD_PAD = 16;
 var cardHit = [];              /* 命中区，每帧重建 */
 var curLight = 0, curWiper = 0, swLockWin = false, swOnePedal = false;
@@ -747,12 +747,12 @@ function drawCard() {
   ctx.shadowBlur = 16;
   ctx.shadowOffsetY = 5;
   ctx.fillStyle = '#f7f9fb';
-  roundRect(CARD_X, CARD_Y, CARD_W, CARD_H, 18);
+  roundRect(QC_X, QC_Y, QC_W, QC_H, 18);
   ctx.fill();
   ctx.restore();
 
-  var x = CARD_X + CARD_PAD, w = CARD_W - CARD_PAD * 2;
-  var y = CARD_Y + CARD_PAD;
+  var x = QC_X + CARD_PAD, w = QC_W - CARD_PAD * 2;
+  var y = QC_Y + CARD_PAD;
 
   y = drawCardSeg('车灯', 'light', x, y, w, 4, 0, lightIdx()) + 18;
   y = drawCardSeg('雨刮', 'wiper', x, y, w, 4, 0, Number(curWiper)) + 18;
