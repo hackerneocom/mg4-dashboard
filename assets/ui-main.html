@@ -36,10 +36,20 @@ var ctx = cvs.getContext('2d');
 function fitCanvas() {
   var vw = window.innerWidth;
   var s = vw / W;
+  /* 位图分辨率提到物理像素。原来位图固定 1280×660，低配被放大 1.5 倍、
+     2.5K 屏放大 2 倍，实心色块边缘和文字全是插值灰边。
+     设成物理像素后一个位图像素对应一个物理像素。
+     必须用 setTransform 不能用 scale：fitCanvas 会被 resize 反复调用，
+     scale 是累积的，调两次就变 2.25 倍。 */
+  var ratio = s * (window.devicePixelRatio || 1);
+  cvs.width = Math.round(W * ratio);
+  cvs.height = Math.round(H * ratio);
   cvs.style.width = Math.round(W * s) + 'px';
   cvs.style.height = Math.round(H * s) + 'px';
   cvs.style.left = '0px';
   cvs.style.top = '0px';
+  /* 位图尺寸变化会重置上下文状态，setTransform 必须在赋值之后 */
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 }
 window.addEventListener('resize', fitCanvas);
 fitCanvas();
