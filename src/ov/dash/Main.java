@@ -154,6 +154,39 @@ public class Main extends Activity {
             }
         }
 
+        /** 三块屏的实时参数（分辨率 / dpi / 状态），用于配置页的「显示屏」卡片。 */
+        @JavascriptInterface
+        public String displays() {
+            try {
+                android.hardware.display.DisplayManager dm =
+                        (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+                JSONArray arr = new JSONArray();
+                if (dm == null) {
+                    return "[]";
+                }
+                for (android.view.Display d : dm.getDisplays()) {
+                    android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+                    d.getRealMetrics(m);          /* 真实分辨率，含 system decor */
+                    JSONObject o = new JSONObject();
+                    o.put("id", d.getDisplayId());
+                    o.put("name", d.getName());
+                    o.put("w", m.widthPixels);
+                    o.put("h", m.heightPixels);
+                    o.put("dpi", m.densityDpi);
+                    o.put("density", m.density);
+                    o.put("state", d.getState());
+                    o.put("fps", Math.round(d.getRefreshRate()));
+                    o.put("flags", d.getFlags());
+                    o.put("rot", d.getRotation() * 90);
+                    arr.put(o);
+                }
+                return arr.toString();
+            } catch (Throwable t) {
+                Log.e(TAG, "displays fail: " + t);
+                return "{\"error\":\"" + t + "\"}";
+            }
+        }
+
         /** 扫描可选页面。可能读 U 盘，慢，单独给，让首屏先渲染。 */
         @JavascriptInterface
         public String pages() {

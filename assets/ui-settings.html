@@ -432,6 +432,7 @@
 
     <!-- ============ 关于 ============ -->
     <div class="pane" id="pane-about">
+      <div class="grid2">
       <div class="box">
         <div class="box-h"><div class="box-t">关于<span class="tag">悬浮仪表盘</span></div></div>
         <div class="row">
@@ -454,6 +455,13 @@
           <div class="v ver-v"><label class="sw"><input type="checkbox" id="sw-adb"><i></i></label>
             <span class="url" id="ab-adb">—</span></div>
         </div>
+      </div>
+
+      <div class="box">
+        <div class="box-h"><div class="box-t">显示屏<span class="tag">Display</span></div></div>
+        <table class="tbl" id="disp-tbl"></table>
+        <div class="hint">dpr 锁定 1.125，CSS 尺寸 = 物理 ÷ 1.125</div>
+      </div>
       </div>
     </div>
   </div>
@@ -582,6 +590,30 @@ function closeSheet() {
 }
 
 /* ---------- 屏幕卡片 ---------- */
+/* 三块屏的实时参数，数据来自 dash.displays()（Display.getRealMetrics） */
+function renderDisplays() {
+  try {
+    var arr = JSON.parse(dash.displays());
+    if (!arr || !arr.length) return;
+    var h = '<tr><th>屏</th><th>分辨率</th><th>dpi</th><th>CSS</th><th>状态</th></tr>';
+    for (var i = 0; i < arr.length; i++) {
+      var d = arr[i];
+      var cw = Math.round(d.w / 1.125);
+      var ch = Math.round(d.h / 1.125);
+      var kind = (d.flags & 1) ? '内置' : 'HDMI';
+      var st = (d.state === 2) ? 'ON' : 'OFF';
+      h += '<tr><td>D' + d.id + '<span class="tag">' + kind + '</span></td>'
+        + '<td>' + d.w + '×' + d.h + '</td>'
+        + '<td>' + d.dpi + '</td>'
+        + '<td>' + cw + '×' + ch + '</td>'
+        + '<td>' + st + '</td></tr>';
+    }
+    document.getElementById('disp-tbl').innerHTML = h;
+  } catch (e) {
+    /* 页面在旧版本 APK 上跑时没有 dash.displays()，静默忽略 */
+  }
+}
+
 function renderScreens() {
   var wrap = document.getElementById('screens');
   wrap.innerHTML = '';
@@ -656,6 +688,7 @@ function segFill(id, list, get, set) {
 /* ---------- 配置页 ---------- */
 function renderConfig() {
   renderScreens();
+  renderDisplays();
   segFill('refresh', [[500, '0.5秒'], [1000, '1秒'], [2000, '2秒'], [5000, '5秒']],
     function () { return cfg.refresh; },
     function (v) { cfg.refresh = v; markDirty(); });
@@ -1393,6 +1426,7 @@ function loadPages() {
     pages = [];
   }
   renderScreens();
+  renderDisplays();
 }
 
 var tabs = document.querySelectorAll('.tab');
