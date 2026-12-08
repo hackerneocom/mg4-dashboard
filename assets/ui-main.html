@@ -118,6 +118,13 @@ var tp = [0, 0, 0, 0];        /* FL FR RL RR 胎压 */
 var trip1 = 0;                /* 小记里程 1 */
 var drivingSec = 0;           /* 行车时长（秒） */
 var inTemp = 0, outTemp = 0;  /* 车内 IACINCARTEM / 车外 OUTSIDE_TEP */
+/* 启动初始化进度，由后端的 boot 字段驱动（perm → a11y → adb → media → done）。
+   保存配置时只重跑 media 那一步，跑完回到 done 就不再变。 */
+var bootText = '';
+var BOOT_LABEL = {
+  perm: '检查权限', a11y: '连接无障碍', adb: '探测 ADB',
+  media: '重置媒体服务', done: '就绪'
+};
 
 var SERIES = [
   { key: 'speed',   name: '速度', min: 0,   max: 150, unit: 'km/h', c: '0,229,255', dec: 0,
@@ -644,11 +651,18 @@ function drawInfo() {
   drawSegs([['本次行车 ', 0], [dur, 1], ['，累计 ', 0], [trip.toFixed(1), 1], [' km', 0]],
            PAD + 20, y + 29, 'left');
 
-  /* 中：车内 / 室外温度 */
+  /* 中：启动/重建阶段显示初始化进度，完成后回到车内/室外温度 */
   ctx.textAlign = 'center';
-  drawSegs([['车内 ', 0], [(inTemp ? Math.round(inTemp) + '°' : '--'), 1],
-            ['　室外 ', 0], [(outTemp ? Math.round(outTemp) + '°' : '--'), 1]],
-           W / 2, y + 29, 'center');
+  if (bootText && bootText !== 'done') {
+    var label = bootText.indexOf('fail:') === 0
+        ? '失败：' + bootText.substring(5)
+        : (BOOT_LABEL[bootText] || bootText) + '…';
+    drawSegs([['初始化 ', 0], [label, 1]], W / 2, y + 29, 'center');
+  } else {
+    drawSegs([['车内 ', 0], [(inTemp ? Math.round(inTemp) + '°' : '--'), 1],
+              ['　室外 ', 0], [(outTemp ? Math.round(outTemp) + '°' : '--'), 1]],
+             W / 2, y + 29, 'center');
+  }
 
   /* 右：四轮胎压（kPa，250 是推荐值）。<200 或 >300 红，230~270 之外琥珀 */
   var parts = [];
@@ -822,6 +836,7 @@ requestAnimationFrame(loop);
 window.onData = function (d) {
   settle = 60;   /* 有数据进来就画 2 秒，足够平滑过渡收敛 */
   if (d.gpsPerm != null) gpsPerm = d.gpsPerm;
+  if (d.boot != null) bootText = d.boot;
   targetSpeed = d.SPEED == null ? 0 : d.SPEED;
   if (d.BMS_SOC_PERCENT != null) soc = d.BMS_SOC_PERCENT;
   if (d.RANGE != null) range = d.RANGE;

@@ -271,6 +271,7 @@ public class DashService extends Service {
                     @Override
                     public void run() {
                         try {
+                            boot = "perm";
                             String fixed = Perms.checkAndFix(DashService.this);
                             /* 首次安装时权限是后补的：启动阶段 addView 已经失败过，
                                补完必须重建一次，否则浮层永远不出现 */
@@ -283,10 +284,23 @@ public class DashService extends Service {
                                     }
                                 });
                             }
+                            boot = "a11y";
+                            if (!TopWatcher.connected) {
+                                boot = "fail:a11y";
+                                return;
+                            }
+                            boot = "adb";
+                            if (!AdbShell.reachable()) {
+                                boot = "fail:adb";
+                                return;
+                            }
                         } catch (Throwable t) {
                             Log.e(TAG, "perms thread fail: " + t);
+                            boot = "fail:" + t;
+                            return;
                         }
                         /* 权限自检跑完再重置媒体服务，别和自检抢 adb 通道 */
+                        boot = "media";
                         resetMediaOnce();
                     }
                 }, "ovdash-perms").start();
@@ -598,7 +612,9 @@ public class DashService extends Service {
         buildScreens();
         startHttp();
         startTripStore();
-        /* buildScreens 会重建全部窗口，媒体卡片又会被压住，重新对齐一次 */
+        /* buildScreens 会重建全部窗口，媒体卡片又会被压住，重新对齐一次。
+           进度条也回到最后一步：权限/无障碍/ADB 不会因保存配置而变化，只重跑媒体。 */
+        boot = "media";
         mediaCenterResetDone = false;
         resetMediaOnce();
     }
@@ -800,6 +816,7 @@ public class DashService extends Service {
             try {
                 boolean desktop = isOnDesktop();
                 o.put("onDesktop", desktop);
+                o.put("boot", boot);
                 if (topPkg != null) {
                     o.put("fgApp", topPkg);
                 }
@@ -1116,6 +1133,9 @@ public class DashService extends Service {
      *  同层按 addView 顺序叠，浮层挂上就压住卡片；重启让卡片重新 addView 排到上面。
      *  开关见 cfg.mediaCenterReset。 */
     private boolean mediaCenterResetDone;
+    /** 启动初始化进度：perm → a11y → adb → media → done（失败是 fail:xxx）。
+        只在启动阶段顺序写一次，之后不变，给 HTML 显示加载进度。 */
+    static volatile String boot = "perm";
 
     private void resetMediaOnce() {
         if (mediaCenterResetDone || !cfg.mediaCenterReset) {
@@ -1145,6 +1165,7 @@ public class DashService extends Service {
                         Thread.sleep(1500);
                         after = pidOfMedia();
                     }
+                    boot = after.isEmpty() ? "fail:media" : "done";
                     Log.e(TAG, "reset mediacenter " + before + " -> " + after);
                 } catch (Throwable t) {
                     Log.e(TAG, "reset mediacenter fail: " + t);
