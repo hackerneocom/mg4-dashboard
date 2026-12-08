@@ -5,7 +5,7 @@
 <style>
   html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;
     font-family:-apple-system,'Noto Sans CJK SC',sans-serif;-webkit-user-select:none}
-  #c{position:absolute;left:0;top:0;width:100%;height:880px;display:block}
+  #c{position:absolute;left:0;top:0;display:block}
 </style>
 </head>
 <body>
@@ -18,6 +18,20 @@ var W = 1280, H = 660;
 var cvs = document.getElementById('c');
 cvs.width = W; cvs.height = H;
 var ctx = cvs.getContext('2d');
+
+/* 按宽度等比缩放。不能用 min(vw/W, vh/H)：overlayClickable 时窗口被裁到
+   700 物理（~622 CSS），设计上就是只露出一部分 canvas，按高度算会把整界面缩成一小块。
+   低配 vw=1707 -> 1707x880（与原来一致）；高配 vw=2276 -> 2276x1173。 */
+function fitCanvas() {
+  var vw = window.innerWidth;
+  var s = vw / W;
+  cvs.style.width = Math.round(W * s) + 'px';
+  cvs.style.height = Math.round(H * s) + 'px';
+  cvs.style.left = '0px';
+  cvs.style.top = '0px';
+}
+window.addEventListener('resize', fitCanvas);
+fitCanvas();
 /* 触摸开启时窗口下移 69 物理(61CSS)，canvas 上移补偿；关闭时保持 0 */
 var PET_CROPPED = /[?&]cropped=1/.test(location.search);   /* 触摸开：窗口裁到 46~513 */
 if (PET_CROPPED) cvs.style.top = '-61px';
