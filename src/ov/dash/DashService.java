@@ -494,8 +494,8 @@ public class DashService extends Service {
          * 上下都让给系统（状态栏 / 桌面卡片），只有内容带吃触摸，其余穿透。
          * canvas 内 1 单位 = 1.5 物理 px（660 -> 880 CSS -> 990 物理）。 */
         if (cfg.overlayClickable && s.display == 0) {
-            y = 69;      /* TOP_Y=46 -> 69 物理 */
-            height = 700;/* 46~513 -> 700 物理，底边落在 770 */
+            y = 74;      /* 69 + 5：整体再下移 5 物理，离状态栏远一点 */
+            height = 700;/* 700 物理 = 622.22 CSS，内容底边 BOT_Y=509.5 正好不裁 */
         }
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
@@ -602,6 +602,7 @@ public class DashService extends Service {
         mediaCenterResetDone = false;
         resetMediaOnce();
     }
+
 
     /**
      * 轻量重载：只把标量字段搬到运行中的 cfg 上，不碰 screens。
@@ -1127,17 +1128,24 @@ public class DashService extends Service {
                 try {
                     /* 刚补过权限或刚重建过浮层，等窗口挂稳再杀，否则顺序又反了 */
                     Thread.sleep(2000);
-                    for (int i = 0; i < 3; i++) {
-                        String before = pidOfMedia();
-                        AdbShell.exec(DashService.this, "am force-stop com.zone.service.mediacenter", 5000);
+                    String before = pidOfMedia();
+                    /* 杀掉后立刻主动拉起，不等系统 bind：空窗从 1.5s 降到 0.3s，
+                       否则用户这时点多媒体会没反应 */
+                    AdbShell.exec(DashService.this,
+                            "am force-stop com.zone.service.mediacenter", 5000);
+                    Thread.sleep(300);
+                    AdbShell.exec(DashService.this, "am start-foreground-service -n "
+                            + "com.zone.service.mediacenter/.MediaCenterService", 5000);
+                    Thread.sleep(1500);
+                    String after = pidOfMedia();
+                    if (after.isEmpty()) {
+                        /* 前台服务也起不来时再补一次（force-stop 会把包标成 stopped） */
+                        AdbShell.exec(DashService.this, "am start-foreground-service -n "
+                                + "com.zone.service.mediacenter/.MediaCenterService", 5000);
                         Thread.sleep(1500);
-                        String after = pidOfMedia();
-                        if (!after.equals(before)) {
-                            Log.e(TAG, "reset mediacenter " + before + " -> " + after);
-                            return;
-                        }
-                        Log.e(TAG, "reset mediacenter retry " + i + " pid=" + before);
+                        after = pidOfMedia();
                     }
+                    Log.e(TAG, "reset mediacenter " + before + " -> " + after);
                 } catch (Throwable t) {
                     Log.e(TAG, "reset mediacenter fail: " + t);
                 }
@@ -1258,16 +1266,15 @@ public class DashService extends Service {
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
-                        if ("config.json".equals(path)) {
-                            Log.e(TAG, "config.json changed");
-                            reloadAll();
-                        } else {
-                            for (ScreenCtx c : screens) {
-                                if (path.equals(c.cfg.html)) {
-                                    Log.e(TAG, "html changed: " + path);
-                                    loadScreen(c);
-                                    break;
-                                }
+                        /* config.json 的变更由 Main.save() 主动广播触发（那边区分
+                           full / light），这里再 reload 一次就重复了：保存一次配置
+                           会连续 reloadAll 两遍，窗口重建两次、媒体服务被连杀两遍。
+                           这里只处理页面文件的变更。 */
+                        for (ScreenCtx c : screens) {
+                            if (path.equals(c.cfg.html)) {
+                                Log.e(TAG, "html changed: " + path);
+                                loadScreen(c);
+                                break;
                             }
                         }
                     }
