@@ -654,10 +654,14 @@ function drawInfo() {
   /* 中：启动/重建阶段显示初始化进度，完成后回到车内/室外温度 */
   ctx.textAlign = 'center';
   if (bootText && bootText !== 'done') {
-    var label = bootText.indexOf('fail:') === 0
-        ? '失败：' + bootText.substring(5)
-        : (BOOT_LABEL[bootText] || bootText) + '…';
-    drawSegs([['初始化 ', 0], [label, 1]], W / 2, y + 29, 'center');
+    var failed = bootText.indexOf('fail:') === 0;
+    var label = failed ? '失败：' + bootText.substring(5)
+                       : (BOOT_LABEL[bootText] || bootText) + '…';
+    /* 进度用电流色（绿），失败用红。信息栏原本是灰白配色、故意不抢眼，
+       但启动进度是临时的、需要被看到，所以单独用亮色 */
+    ctx.textAlign = 'center';
+    ctx.fillStyle = failed ? 'rgba(255,90,90,.95)' : 'rgba(0,255,168,.95)';
+    ctx.fillText(label, W / 2, y + 29);
   } else {
     drawSegs([['车内 ', 0], [(inTemp ? Math.round(inTemp) + '°' : '--'), 1],
               ['　室外 ', 0], [(outTemp ? Math.round(outTemp) + '°' : '--'), 1]],
