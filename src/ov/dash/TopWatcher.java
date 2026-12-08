@@ -18,9 +18,9 @@ public class TopWatcher extends AccessibilityService {
 
     /** 当前前台包名，DashService 直接读这个字段。 */
     static volatile String topPkg;
-    /** 最顶层的应用窗口包名（含分屏/透明 Activity 这类 ACTIVITY_RESUMED 看不出来的）。 */
+    /** 供 DashService 的 ACTION_MEDIA 日志使用，值等同 topPkg。 */
     static volatile String topAppPkg;
-    /** 是否有非桌面的应用窗口可见。仅作为数据源交给 HTML 自己判断。 */
+    /** 同理，只用于日志。 */
     static volatile boolean hasAppWindow;
     /** 无障碍服务是否已连上。false 时 DashService 退回轮询。 */
     static volatile boolean connected;
@@ -32,47 +32,7 @@ public class TopWatcher extends AccessibilityService {
         super.onServiceConnected();
         connected = true;
         Log.e(TAG, "a11y connected");
-        scanWindows();
         fire();
-    }
-
-    /**
-     * 看最顶层的 TYPE_APPLICATION 窗口是哪个 app。
-     * 多媒体小窗、分屏、透明 Activity 这些场景里 ACTIVITY_RESUMED 会停在桌面，
-     * 只能靠窗口层级判断。
-     */
-    private void scanWindows() {
-        try {
-            java.util.List<AccessibilityWindowInfo> wins = getWindows();
-            if (wins == null) {
-                return;
-            }
-            StringBuilder sb = new StringBuilder("wins(" + wins.size() + ")：");
-            String top = null;
-            int bestLayer = -1;
-            for (AccessibilityWindowInfo w : wins) {
-                AccessibilityNodeInfo root = w.getRoot();
-                String pkg = root == null ? "null-root" : String.valueOf(root.getPackageName());
-                // 跳过自己的浮层窗口，否则会被当成「有 app 在前台」，
-                // 导致浮层显示 → 被自己判断为不在桌面 → 销毁 → 再显示 的死循环
-                if (getPackageName().equals(pkg)) {
-                    continue;
-                }
-                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                    sb.append(" APP[").append(pkg).append(" L=").append(w.getLayer()).append(']');
-                    if (root != null && w.getLayer() > bestLayer) {
-                        bestLayer = w.getLayer();
-                        top = pkg;
-                    }
-                }
-            }
-            Log.e(TAG, sb.toString());
-            topAppPkg = top;
-            hasAppWindow = top != null && !top.equals("com.zone.hmi.launcher");
-            Log.e(TAG, "wins -> top=" + top + " hasAppWindow=" + hasAppWindow);
-        } catch (Throwable t) {
-            Log.e(TAG, "scanWindows fail: " + t);
-        }
     }
 
     @Override
@@ -100,7 +60,12 @@ public class TopWatcher extends AccessibilityService {
             topPkg = p;
             Log.e(TAG, "a11y top -> " + p + " / " + ev.getClassName());
         }
-        scanWindows();
+        /* 这两个字段只给 DashService 的 ACTION_MEDIA 日志用，事件里现成就有。
+           原来的 scanWindows() 靠 getWindows() 遍历 TYPE_APPLICATION 窗口，实测
+           连全屏铺上的多媒体 Activity 都识别不出来（accessibility 窗口列表里没有它），
+           所以删掉了。 */
+        topAppPkg = p;
+        hasAppWindow = !p.equals("com.zone.hmi.launcher");
         fire();
     }
 
