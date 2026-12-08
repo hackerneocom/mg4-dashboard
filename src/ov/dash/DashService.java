@@ -286,6 +286,8 @@ public class DashService extends Service {
                         } catch (Throwable t) {
                             Log.e(TAG, "perms thread fail: " + t);
                         }
+                        /* 权限自检跑完再重置媒体服务，别和自检抢 adb 通道 */
+                        resetMediaOnce();
                     }
                 }, "ovdash-perms").start();
             }
@@ -566,7 +568,8 @@ public class DashService extends Service {
         handler.removeCallbacks(topChecker);
         for (ScreenCtx c : screens) {
             try {
-                if (c.attached && c.wm != null && c.web != null) {
+                /* 隐藏状态（attached=false）下窗口仍然挂着，必须按 getParent 判断 */
+                if (c.wm != null && c.web != null && c.web.getParent() != null) {
                     c.wm.removeViewImmediate(c.web);
                     c.attached = false;
                 }
@@ -593,6 +596,9 @@ public class DashService extends Service {
         buildScreens();
         startHttp();
         startTripStore();
+        /* buildScreens 会重建全部窗口，媒体卡片又会被压住，重新对齐一次 */
+        mediaCenterResetDone = false;
+        resetMediaOnce();
     }
 
     /**
@@ -605,6 +611,7 @@ public class DashService extends Service {
                 || fresh.httpPort != cfg.httpPort;
         cfg.refresh = fresh.refresh;
         cfg.topCheckMs = fresh.topCheckMs;
+        cfg.mediaCenterReset = fresh.mediaCenterReset;
         cfg.httpEnabled = fresh.httpEnabled;
         cfg.httpPort = fresh.httpPort;
         if (httpChanged) {
@@ -1072,21 +1079,25 @@ public class DashService extends Service {
             try {
                 if (c.web == null) {
                     buildWeb(c);
+                    c.wm.addView(c.web, c.lp);
+                } else if (c.web.getParent() == null) {
+                    c.wm.addView(c.web, c.lp);
                 } else {
+                    c.web.setVisibility(View.VISIBLE);
                     c.web.onResume();
                 }
-                c.wm.addView(c.web, c.lp);
                 c.attached = true;
                 Log.e(TAG, "display=" + c.cfg.display + " attached top=" + topPkg);
             } catch (Throwable t) {
                 Log.e(TAG, "show display=" + c.cfg.display + " fail: " + t);
             }
         } else {
-            /* 只摘下来不销毁：WebView 一销毁，回到桌面时曲线和轨迹全没了 */
+            /* 藏起来而不是摘下来：WebView 销毁会丢曲线；窗口摘掉再挂会重新分配
+               mAddIndex，排到同类 overlay 最上面，盖住后打开的媒体卡片 */
             try {
-                c.wm.removeViewImmediate(c.web);
+                c.web.setVisibility(View.GONE);
             } catch (Throwable ignore) {
-                // 已移除
+                // ignore
             }
             try {
                 c.web.onPause();   // 停掉 rAF 和定时器，不在前台时不烧电
@@ -1096,6 +1107,44 @@ public class DashService extends Service {
             c.attached = false;
             Log.e(TAG, "display=" + c.cfg.display + " hidden top=" + topPkg);
         }
+    }
+
+    /** 权限自检之后才重启一次媒体服务。媒体卡片和浮层同为 APPLICATION_OVERLAY，
+     *  同层按 addView 顺序叠，浮层挂上就压住卡片；重启让卡片重新 addView 排到上面。
+     *  开关见 cfg.mediaCenterReset。 */
+    private boolean mediaCenterResetDone;
+
+    private void resetMediaOnce() {
+        if (mediaCenterResetDone || !cfg.mediaCenterReset) {
+            return;
+        }
+        mediaCenterResetDone = true;
+        /* 内部有 sleep，必须在后台线程跑：reloadAll 是从主线程调的 */
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    /* 刚补过权限或刚重建过浮层，等窗口挂稳再杀，否则顺序又反了 */
+                    Thread.sleep(2000);
+                    for (int i = 0; i < 3; i++) {
+                        String before = pidOfMedia();
+                        AdbShell.exec(DashService.this, "am force-stop com.zone.service.mediacenter", 5000);
+                        Thread.sleep(1500);
+                        String after = pidOfMedia();
+                        if (!after.equals(before)) {
+                            Log.e(TAG, "reset mediacenter " + before + " -> " + after);
+                            return;
+                        }
+                        Log.e(TAG, "reset mediacenter retry " + i + " pid=" + before);
+                    }
+                } catch (Throwable t) {
+                    Log.e(TAG, "reset mediacenter fail: " + t);
+                }
+            }
+        }, "ovdash-mediareset").start();
+    }
+
+    private String pidOfMedia() throws Exception {
+        return AdbShell.exec(DashService.this, "pidof com.zone.service.mediacenter", 3000).trim();
     }
 
     /** 调试：查当前前台包名（需要 GET_USAGE_STATS appop）。 */

@@ -23,6 +23,10 @@ final class Config {
     boolean httpEnabled = true;
     /** 浮层是否可点击：默认关（保持原样点不动）；开了去掉 FLAG_NOT_TOUCHABLE，由页面自己处理点击。 */
     boolean overlayClickable = false;
+    /** 启动时重启一次媒体服务：媒体卡片和浮层同为 APPLICATION_OVERLAY，同层按
+     *  addView 顺序叠，浮层挂上就压住卡片；重启让卡片重新 addView 排到上面。
+     *  只在启动时执行一次，此时通常尚未播放。 */
+    boolean mediaCenterReset = true;
     int httpPort = 8090;
     /** 安装 APK 时指定的 installer 包名：车机 launcher 只认商店装出来的包。
      *  商店改名或者不需要桌面图标时可以改这里，不用重新编译。 */
@@ -96,6 +100,7 @@ final class Config {
         c.refresh = o.optInt("refresh", c.refresh);
         c.topCheckMs = o.optInt("topCheckMs", c.topCheckMs);
         c.overlayClickable = o.optBoolean("overlayClickable", c.overlayClickable);
+        c.mediaCenterReset = o.optBoolean("mediaCenterReset", c.mediaCenterReset);
         JSONObject h = o.optJSONObject("http");
         if (h != null) {
             c.httpEnabled = h.optBoolean("enabled", c.httpEnabled);

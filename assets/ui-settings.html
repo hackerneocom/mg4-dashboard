@@ -69,6 +69,10 @@
   .row:last-child{margin-bottom:0}
   .row .k{width:110px;color:#7f9aab;font-size:17px;flex:0 0 auto}
   .row .v{flex:1 1 auto;min-width:0;font-size:17px}
+  /* 开关右侧的单行备注：宽屏够放，不另起一行 */
+  .row .v.inline{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center}
+  .rnote{margin-left:16px;font-size:16px;color:#6f8b9c;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
 
   /* 分段按钮 */
   .seg{display:-webkit-inline-flex;display:inline-flex;border:1px solid #2e4150;
@@ -342,7 +346,11 @@
         </div>
         <div class="row">
           <div class="k">触摸支持</div>
-          <div class="v" id="overlay-click"></div>
+          <div class="v inline"><span id="overlay-click"></span><span class="rnote">开启后支持触摸，事件交悬浮窗处理</span></div>
+        </div>
+        <div class="row">
+          <div class="k">媒体卡片置顶</div>
+          <div class="v inline"><span id="mc-reset"></span><span class="rnote">启动时重启媒体服务，让媒体卡片保持在最上层</span></div>
         </div>
       </div>
 
@@ -687,6 +695,8 @@ function segFill(id, list, get, set) {
 
 /* ---------- 配置页 ---------- */
 function renderConfig() {
+  /* 旧配置里没有 mediaCenterReset，按默认开启处理，保存时一并写回文件 */
+  if (cfg.mediaCenterReset === undefined) cfg.mediaCenterReset = true;
   renderScreens();
   renderDisplays();
   segFill('refresh', [[500, '0.5秒'], [1000, '1秒'], [2000, '2秒'], [5000, '5秒']],
@@ -697,6 +707,13 @@ function renderConfig() {
   oc.innerHTML = '';
   oc.appendChild(mkSwitch(!!cfg.overlayClickable, function (v) {
     cfg.overlayClickable = v;
+    markDirty();
+  }));
+
+  var mcr = document.getElementById('mc-reset');
+  mcr.innerHTML = '';
+  mcr.appendChild(mkSwitch(cfg.mediaCenterReset !== false, function (v) {
+    cfg.mediaCenterReset = v;
     markDirty();
   }));
 
