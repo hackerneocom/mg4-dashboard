@@ -5,11 +5,22 @@
 <style>
   html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;
     font-family:-apple-system,'Noto Sans CJK SC',sans-serif;-webkit-user-select:none}
-  #c{position:absolute;left:0;top:0;display:block}
+  /* canvas 要盖在快捷卡片之上（宠物画在 canvas 里），但不能拦卡片点击：
+     pointer-events:none，宠物的拖动改到 document 上自己判断命中 */
+  #c{position:absolute;left:0;top:0;display:block;pointer-events:none;z-index:30}
+  /* 左侧快捷卡片：不透明亮色面板，内部不再分小卡片，靠间距和分组标题区分。
+     尺寸按 canvas 设计坐标 270×407 写死，整体用 transform:scale 跟 canvas 同步缩放，
+     这样按钮字号/圆角/间距都按比例走，不用逐个换算。 */
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<script>
+/* acts.js 走动态注入：WebSettings 的 LOAD_NO_CACHE 管不到 <script src> 子资源，
+   静态标签会命中 WebView 缓存，改完 js 车机上还是跑旧版本。
+   每次加载拼一个新 query，URL 变了就绝对不会用缓存。 */
+document.write('<script src="acts.js?v=' + Date.now() + '"><\/script>');
+</script>
 <script>
 (function(){
 'use strict';
@@ -51,9 +62,10 @@ var TOP_Y = 46;          /* 顶部让出状态栏 */
 var BOT_Y = 513;         /* 底部留白：比原位置向上 15px */
 var GAP = 14;
 var INFO_H = 46;
+var CARD_W = 270;        /* 左侧快捷卡片宽度，canvas 里只是让位，卡片本身是 HTML */
 
-var COL1_X = PAD, COL1_W = 755;
-var COL2_X = PAD + COL1_W + GAP, COL2_W = W - PAD - (PAD + COL1_W + GAP);
+var COL1_X = PAD + CARD_W + GAP, COL1_W = 470;
+var COL2_X = COL1_X + COL1_W + GAP, COL2_W = W - PAD - (COL1_X + COL1_W + GAP);
 var PLOT_TOP = TOP_Y;
 var PLOT_BOT = BOT_Y - INFO_H - GAP;
 var CARD_H = (PLOT_BOT - PLOT_TOP - GAP) / 2;
@@ -639,6 +651,116 @@ function drawInfo() {
   }
 }
 
+
+/* ---- 快捷卡片：和速度/电流/轨迹一样直接画在 canvas 里 ----
+   坐标就是 1280×660 设计坐标，跟着 fitCanvas 一起缩放，不用管 z-index / pointer-events；
+   宠物在 draw() 末尾画，天然盖在卡片之上。 */
+var CARD_X = 25, CARD_Y = 46, CARD_W = 270, CARD_H = 407;
+var CARD_PAD = 16;
+var cardHit = [];              /* 命中区，每帧重建 */
+var curLight = 0, curWiper = 0, swLockWin = false, swOnePedal = false;
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/* 车灯按钮下标：MASTER_LIGHT_MODE 的值和按钮顺序不同，要反查 val 表 */
+function lightIdx() {
+  var v = ACT.reg.light.val;
+  for (var i = 0; i < v.length; i++) {
+    if (v[i] === Number(curLight)) return i;
+  }
+  return -1;
+}
+
+/* 多选一组：标题 + n 个按钮，from 是 opt 起始下标（车窗的 opt[0] 是开关，跳过） */
+function drawCardSeg(title, key, x, y, w, n, from, onIdx) {
+  ctx.font = '500 15px -apple-system, "Noto Sans CJK SC", sans-serif';
+  ctx.fillStyle = '#8a94a0';
+  ctx.textAlign = 'left';
+  ctx.fillText(title, x, y + 12);
+
+  var by = y + 22, gap = 6;
+  var bw = (w - gap * (n - 1)) / n;
+  for (var i = 0; i < n; i++) {
+    var bx = x + i * (bw + gap), idx = from + i;
+    var on = (idx === onIdx);
+    ctx.fillStyle = on ? '#1a1d21' : '#e8ecf1';
+    roundRect(bx, by, bw, 46, 12);
+    ctx.fill();
+    ctx.fillStyle = on ? '#ffffff' : '#1a1d21';
+    ctx.font = '600 17px -apple-system, "Noto Sans CJK SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ACT.reg[key].opt[idx], bx + bw / 2, by + 29);
+    cardHit.push({ x: bx, y: by, w: bw, h: 46, key: key, idx: idx });
+  }
+  ctx.textAlign = 'left';
+  return by + 46;
+}
+
+/* 开关行：整行可点，右侧滑动指示器 */
+function drawCardSwitch(title, key, idx, x, y, w, on) {
+  ctx.fillStyle = '#e8ecf1';
+  roundRect(x, y, w, 46, 12);
+  ctx.fill();
+
+  ctx.fillStyle = '#1a1d21';
+  ctx.font = '600 17px -apple-system, "Noto Sans CJK SC", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(title, x + 14, y + 29);
+
+  var swW = 46, swH = 26, swX = x + w - 14 - swW, swY = y + 10;
+  ctx.fillStyle = on ? '#1a1d21' : '#c7ced6';
+  roundRect(swX, swY, swW, swH, 13);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(on ? swX + swW - 13 : swX + 13, swY + swH / 2, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  cardHit.push({ x: x, y: y, w: w, h: 46, key: key, idx: idx });
+  return y + 46;
+}
+
+function drawCard() {
+  cardHit.length = 0;
+
+  /* 面板：带阴影的亮色圆角块 */
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.35)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 5;
+  ctx.fillStyle = '#f7f9fb';
+  roundRect(CARD_X, CARD_Y, CARD_W, CARD_H, 18);
+  ctx.fill();
+  ctx.restore();
+
+  var x = CARD_X + CARD_PAD, w = CARD_W - CARD_PAD * 2;
+  var y = CARD_Y + CARD_PAD;
+
+  y = drawCardSeg('车灯', 'light', x, y, w, 4, 0, lightIdx()) + 18;
+  y = drawCardSeg('雨刮', 'wiper', x, y, w, 4, 0, Number(curWiper)) + 18;
+  y = drawCardSeg('车窗', 'win', x, y, w, 3, 1, -1) + 10;
+  y = drawCardSwitch('锁车自动关窗', 'win', 0, x, y, w, swLockWin) + 18;
+  drawCardSwitch('单踏板控制', 'drive', 0, x, y, w, swOnePedal);
+}
+
+function cardHitTest(p) {
+  for (var i = 0; i < cardHit.length; i++) {
+    var h = cardHit[i];
+    if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) {
+      return h;
+    }
+  }
+  return null;
+}
+
 function draw() {
   ctx.clearRect(0, 0, W, H);
 
@@ -648,6 +770,7 @@ function draw() {
     drawCompass(COL2_X, PLOT_TOP, COL2_W, PLOT_BOT - PLOT_TOP);
     drawInfo();
   }
+  drawCard();        /* 卡片画完再画宠物，宠物就压在卡片上面 */
   drawPetFixed();
 }
 
@@ -669,6 +792,8 @@ function loop(ts) {
 }
 requestAnimationFrame(loop);
 
+/* 快捷卡片：按钮文字和动作目标都来自 acts.js 的 REG，这里只负责布局和交互。
+   data-from="1" 表示从 opt 的第 1 项开始（第 0 项是开关行，单独渲染）。 */
 window.onData = function (d) {
   settle = 60;   /* 有数据进来就画 2 秒，足够平滑过渡收敛 */
   if (d.gpsPerm != null) gpsPerm = d.gpsPerm;
@@ -684,6 +809,13 @@ window.onData = function (d) {
   if (d.PILOT_STEERING_ANGLE != null) steer = Number(d.PILOT_STEERING_ANGLE);
   if (d.alt != null) alt = d.alt;
   if (d.IPK_TRIPMETER_TRIP1 != null) trip1 = d.IPK_TRIPMETER_TRIP1;
+  /* 快捷卡片的状态 */
+  if (d.MASTER_LIGHT_MODE != null) curLight = d.MASTER_LIGHT_MODE;
+  if (d.WINDOW_WIPER_SENSITIVITY != null) curWiper = d.WINDOW_WIPER_SENSITIVITY;
+  if (d.DOOR_LOCK_CLOSE_WINDOW_STATUS != null) {
+    swLockWin = Number(d.DOOR_LOCK_CLOSE_WINDOW_STATUS) === 1;
+  }
+  if (d.SIGPD_MODE != null) swOnePedal = Number(d.SIGPD_MODE) === 1;
   if (d.IACINCARTEM != null) inTemp = d.IACINCARTEM;
   if (d.OUTSIDE_TEP != null) outTemp = d.OUTSIDE_TEP;
   if (d.FL_TIRE_PRESSURE != null) tp[0] = d.FL_TIRE_PRESSURE;
@@ -749,8 +881,15 @@ window.onData = function (d) {
     return x * x + y * y <= (PET_R * 1.5) * (PET_R * 1.5);
   }
 
-  cvs.addEventListener('touchstart', function (e) {
+  document.addEventListener('touchstart', function (e) {
     var p = pt(e);
+    /* 卡片命中优先：按钮/开关行直接发动作，不再往下看宠物 */
+    var hit = cardHitTest(p);
+    if (hit) {
+      ACT.fire(hit.key, hit.idx);
+      e.preventDefault();
+      return;
+    }
     if (!onPet(p)) return;
     dragging = true;
     moved = false;
@@ -759,7 +898,7 @@ window.onData = function (d) {
     e.preventDefault();
   }, { passive: false });
 
-  cvs.addEventListener('touchmove', function (e) {
+  document.addEventListener('touchmove', function (e) {
     if (!dragging) return;
     var p = pt(e);
     if (Math.abs(p.x - startX) + Math.abs(p.y - startY) > 8) moved = true;
@@ -770,7 +909,7 @@ window.onData = function (d) {
     e.preventDefault();
   }, { passive: false });
 
-  cvs.addEventListener('touchend', function (e) {
+  document.addEventListener('touchend', function (e) {
     if (!dragging) return;
     dragging = false;
     if (moved) {

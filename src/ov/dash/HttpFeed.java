@@ -189,6 +189,63 @@ final class HttpFeed {
             int days = intParam(query, "days", 30);
             send(s, 200, "application/json; charset=utf-8",
                     ts == null ? "{\"rows\":[]}" : ts.stats(days));
+        } else if ("/act".equals(path)) {
+            /* 通用动作：可选启动 + 按文字点目标；找不到就按 nav 导航后再试。
+               不回结果，前端从 onData 推送里看状态变化 */
+            final String action = param(query, "x");
+            final String act = param(query, "a");
+            final String target = param(query, "t");
+            final String nav = param(query, "nav");
+            if (target == null || target.isEmpty()) {
+                send(s, 400, "application/json; charset=utf-8",
+                        "{\"ok\":false,\"error\":\"need t\"}");
+                return;
+            }
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        if (act != null && !act.isEmpty()) {
+                            String cmd = "am start --activity-no-animation";
+                            if (action != null && !action.isEmpty()) {
+                                cmd += " -a " + action;
+                            }
+                            AdbShell.exec(ctx, cmd + " -n " + act, 6000);
+                        }
+                        TopWatcher w = TopWatcher.instance;
+                        if (w == null) {
+                            Log.e(TAG, "act: a11y not ready");
+                            return;
+                        }
+                        /* 必须先导航到目标页：同一个 view-id 在不同二级 tab 下会被复用
+                           （c_tab_indicator_item_text 在门窗页是「主驾车门」），直接点
+                           目标会命中别的页面的同名节点，而且返回 true 看不出错 */
+                        boolean navOk = true;
+                        if (nav != null && !nav.isEmpty()) {
+                            for (String n : nav.split(",")) {
+                                if (!w.click(n, 1500)) {
+                                    navOk = false;
+                                    break;
+                                }
+                            }
+                        }
+                        boolean ok = navOk && w.click(target, 1500);
+                        Log.e(TAG, "act " + target + " ok=" + ok);
+                    } catch (Throwable t) {
+                        Log.e(TAG, "act fail: " + t);
+                    } finally {
+                        /* 操作把设置页切到了前台，点完回桌面，用户不用自己返回 */
+                        if (act != null && !act.isEmpty()) {
+                            try {
+                                AdbShell.exec(ctx, "am start -a android.intent.action.MAIN"
+                                        + " -c android.intent.category.HOME", 4000);
+                            } catch (Throwable ignore) {
+                                // 回桌面失败不影响动作本身
+                            }
+                        }
+                    }
+                }
+            }).start();
+            send(s, 200, "application/json; charset=utf-8", "{\"ok\":true}");
         } else if ("/config".equals(path)) {
             File f = new File(Paths.root(ctx), "config.json");
             if (!f.exists()) {

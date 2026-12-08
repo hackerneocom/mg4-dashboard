@@ -526,6 +526,8 @@ public class DashService extends Service {
         c.web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         WebSettings ws = c.web.getSettings();
         ws.setJavaScriptEnabled(true);
+        /* 页面都是本地文件，禁用缓存：否则 push 新页面后 WebView 还在跑旧版本 */
+        ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
         ws.setAllowFileAccess(true);
         ws.setAllowFileAccessFromFileURLs(true);
         ws.setDomStorageEnabled(true);
