@@ -7,6 +7,13 @@
     font-family:-apple-system,'Noto Sans CJK SC',sans-serif;-webkit-user-select:none}
   /* canvas 要盖在快捷卡片之上（宠物画在 canvas 里），但不能拦卡片点击：
      pointer-events:none，宠物的拖动改到 document 上自己判断命中 */
+  /* canvas 设计高 660、缩放后 881 CSS，比视口 623 高出一大截。
+     直接用 body 的 overflow:hidden 裁不掉 html 的 scrollHeight（还是 820），
+     WebView 就会允许 overscroll 弹性拖动。用这层把溢出裁在容器里，根上不产生滚动空间。 */
+  /* pointer-events:none 必须加：这层铺满整个视口，默认会拦下所有触摸，
+     导致下面的媒体卡片、桌面图标全点不到。canvas 自己也是 none。 */
+  #wrap{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;
+    pointer-events:none}
   #c{position:absolute;left:0;top:0;display:block;pointer-events:none;z-index:30}
   /* 左侧快捷卡片：不透明亮色面板，内部不再分小卡片，靠间距和分组标题区分。
      尺寸按 canvas 设计坐标 270×407 写死，整体用 transform:scale 跟 canvas 同步缩放，
@@ -14,7 +21,7 @@
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<div id="wrap"><canvas id="c"></canvas></div>
 <script>
 /* acts.js 走动态注入：WebSettings 的 LOAD_NO_CACHE 管不到 <script src> 子资源，
    静态标签会命中 WebView 缓存，改完 js 车机上还是跑旧版本。
@@ -33,6 +40,14 @@ var ctx = cvs.getContext('2d');
 /* 按宽度等比缩放。不能用 min(vw/W, vh/H)：overlayClickable 时窗口被裁到
    700 物理（~622 CSS），设计上就是只露出一部分 canvas，按高度算会把整界面缩成一小块。
    低配 vw=1707 -> 1707x880（与原来一致）；高配 vw=2276 -> 2276x1173。 */
+/* 触摸开启时窗口下移 69 物理(61CSS)，canvas 要上移补偿。
+   必须在 fitCanvas 之前定义：fitCanvas 会被 resize 反复调用，
+   如果它不知道 cropped，就会把 top 重置成 0，整个 canvas 下移 61。 */
+var PET_CROPPED = /[?&]cropped=1/.test(location.search);
+/* 顶部让出状态栏。必须在 fitCanvas 之前定义：fitCanvas 要用它算 cropped 偏移，
+   var 提升会让它在第一次调用时是 undefined，算出来是 NaN。 */
+var TOP_Y = 43.5;
+
 function fitCanvas() {
   var vw = window.innerWidth;
   var s = vw / W;
@@ -47,15 +62,15 @@ function fitCanvas() {
   cvs.style.width = Math.round(W * s) + 'px';
   cvs.style.height = Math.round(H * s) + 'px';
   cvs.style.left = '0px';
-  cvs.style.top = '0px';
+  /* cropped 时把设计坐标 TOP_Y 顶到窗口上沿：偏移量 = TOP_Y × 缩放比。
+     写死 -61 是 TOP_Y=46 时的值，改了 TOP_Y 就会错位（顶部被裁或留白）。 */
+  cvs.style.top = PET_CROPPED ? (-TOP_Y * s).toFixed(1) + 'px' : '10px';
   /* 位图尺寸变化会重置上下文状态，setTransform 必须在赋值之后 */
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 }
 window.addEventListener('resize', fitCanvas);
 fitCanvas();
-/* 触摸开启时窗口下移 69 物理(61CSS)，canvas 上移补偿；关闭时保持 0 */
-var PET_CROPPED = /[?&]cropped=1/.test(location.search);   /* 触摸开：窗口裁到 46~513 */
-if (PET_CROPPED) cvs.style.top = '-61px';
+
 
 /* 把宠物中心钳在可见区边界：允许图片一半出界（能拖到边），但整只不会消失 */
 function clampPet() {
@@ -68,8 +83,7 @@ function clampPet() {
 
 /* ---- 卡片布局 ---- */
 var PAD = 25;
-var TOP_Y = 46;          /* 顶部让出状态栏 */
-var BOT_Y = 513;         /* 底部留白：比原位置向上 15px */
+var BOT_Y = 509.5;       /* 内容底部：509.5×1.334-58 = 621.7 CSS，窗口可用 622.22 */
 var GAP = 14;
 var INFO_H = 46;
 var QC_W = 270;          /* 左侧快捷卡片宽度，仪表列给它让位 */
@@ -77,6 +91,7 @@ var QC_W = 270;          /* 左侧快捷卡片宽度，仪表列给它让位 */
 var COL1_X = PAD + QC_W + GAP, COL1_W = 470;
 var COL2_X = COL1_X + COL1_W + GAP, COL2_W = W - PAD - (COL1_X + COL1_W + GAP);
 var PLOT_TOP = TOP_Y;
+/* 所有间距统一用 GAP：卡片缝、信息栏上方、左右列之间都是 14 */
 var PLOT_BOT = BOT_Y - INFO_H - GAP;
 var CARD_H = (PLOT_BOT - PLOT_TOP - GAP) / 2;
 
@@ -665,7 +680,7 @@ function drawInfo() {
 /* ---- 快捷卡片：和速度/电流/轨迹一样直接画在 canvas 里 ----
    坐标就是 1280×660 设计坐标，跟着 fitCanvas 一起缩放，不用管 z-index / pointer-events；
    宠物在 draw() 末尾画，天然盖在卡片之上。 */
-var QC_X = 25, QC_Y = 46, QC_H = 407;   /* QC_W 在布局常量里 */
+var QC_X = 25, QC_Y = 43.5, QC_H = 406;   /* QC_W 在布局常量里；底边对齐 PLOT_BOT */
 var CARD_PAD = 16;
 var cardHit = [];              /* 命中区，每帧重建 */
 var curLight = 0, curWiper = 0, swLockWin = false, swOnePedal = false;

@@ -8,7 +8,9 @@
 
 把车机 CAN 信号推给 HTML 的 HUD 浮层，界面完全由网页决定。
 
-- **目标设备**：MG4 车机（德赛西威 8155 / Android 11 AAOS）
+- **目标设备**：MG4 车机（高通 8155 / Android 11 AAOS）
+  座舱平台代号 **ES33**（与智己同平台），软件栈是 **零束科技（Z-One）**；
+  系统 app 由零束的 Secure Boot Root CA 签名。
 - **形态**：没有主界面，是常驻前台服务 + 两个 SYSTEM_ALERT_WINDOW 浮层
 - **双屏**：主屏 1920×990 overlay（`onlyOnDesktop`）、副屏 1280×768 overlay（常驻）
 - **不是普通 app**：改功能主要是在改 HTML，Java 只是数据管道
