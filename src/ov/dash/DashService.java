@@ -35,6 +35,8 @@ import java.io.InputStreamReader;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebViewClient;
 
 import org.json.JSONObject;
@@ -546,13 +548,50 @@ public class DashService extends Service {
         ws.setAllowFileAccessFromFileURLs(true);
         ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
-        c.web.setWebViewClient(new WebViewClient());
+        c.web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                return serveFallbackScript(req);
+            }
+        });
         c.web.setVerticalScrollBarEnabled(false);
         c.web.setHorizontalScrollBarEnabled(false);
         loadScreen(c);
     }
 
     /** file:// 加载，同目录相对路径的图片/CSS/JS 自动可用。 */
+    /**
+     * 页面引用的 .js 在同目录找不到时（用户自己在 Download / U 盘维护的页面），
+     * 按同名到 media 目录找官方副本顶上。同目录存在就返回 null 交给 WebView，
+     * 其它资源（图片等）也一律不碰。
+     */
+    private WebResourceResponse serveFallbackScript(WebResourceRequest req) {
+        try {
+            Uri u = req == null ? null : req.getUrl();
+            if (u == null || u.getPath() == null) {
+                return null;
+            }
+            String path = u.getPath();
+            if (!path.endsWith(".js") || !"file".equals(u.getScheme())) {
+                return null;
+            }
+            if (new File(path).exists()) {
+                return null;
+            }
+            String name = path.substring(path.lastIndexOf('/') + 1);
+            File official = new File(baseDir, name);
+            if (!official.exists()) {
+                return null;
+            }
+            Log.e(TAG, "js fallback " + name + " -> " + official);
+            return new WebResourceResponse("application/javascript", "utf-8",
+                    new FileInputStream(official));
+        } catch (Throwable t) {
+            Log.e(TAG, "serveFallbackScript fail: " + t);
+            return null;
+        }
+    }
+
     private void loadScreen(ScreenCtx c) {
         File f = resolve(c.cfg.html);
         if (!f.exists() && c.cfg.html.startsWith("/")) {
@@ -942,6 +981,10 @@ public class DashService extends Service {
         if (!cur.equals(old)) {
             copyAsset("ui-main.html", new File(baseDir, "ui-main.html"));
             copyAsset("ui-cluster.html", new File(baseDir, "ui-cluster.html"));
+            /* acts.js 是页面依赖的脚本，漏了它会 404：
+               ACT 未定义 → drawCard 抛异常 → rAF 循环直接死掉，
+               画面冻结在最后一帧（1.6.9 升级后实测，卡片空白 + 进度条不动） */
+            copyAsset("acts.js", new File(baseDir, "acts.js"));
             copyAsset("keys.txt", new File(baseDir, "keys.txt"));
             writeStamp(stamp, cur);
             Log.e(TAG, "assets synced " + (old.isEmpty() ? "(new)" : old) + " -> " + cur);
@@ -963,6 +1006,7 @@ public class DashService extends Service {
         if (!dlDir.exists() || dlHtml == null || dlHtml.length == 0) {
             copyAsset("ui-main.html", new File(dlDir, "ui-main.html"));
             copyAsset("ui-cluster.html", new File(dlDir, "ui-cluster.html"));
+            copyAsset("acts.js", new File(dlDir, "acts.js"));
         }
     }
 

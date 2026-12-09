@@ -849,7 +849,17 @@ function loop(ts) {
   /* 没新数据、过渡也收敛了：整帧跳过，停车时几乎不耗 CPU */
   if (settle <= 0) { requestAnimationFrame(loop); return; }
   settle--;
-  draw();
+  /* 单帧绘制异常必须兜住：一旦往上抛，下面的 requestAnimationFrame 就执行不到，
+     整个动画循环永久停掉、画面冻结在最后一帧。1.6.9 升级后 acts.js 没同步过来，
+     ACT.reg 抛异常就是这么把界面冻住的。 */
+  try {
+    draw();
+  } catch (err) {
+    if (!window.__drawErr) {
+      window.__drawErr = 1;
+      console.error('draw fail: ' + err);
+    }
+  }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
