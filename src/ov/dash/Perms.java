@@ -81,6 +81,10 @@ final class Perms {
         boolean storage = allow(ctx, "MANAGE_EXTERNAL_STORAGE");
         boolean notify = has(ctx, "settings get secure enabled_notification_listeners", MEDIA_LISTENER);
         boolean a11y = has(ctx, "settings get secure enabled_accessibility_services", A11Y_SERVICE);
+        /* 无线充电面板开关走 AIDL 直写，这个权限是 dangerous 级，pm grant 就行。
+           重装 APK 会清掉，所以放进自检里自愈。 */
+        boolean wcp = has(ctx, "dumpsys package " + PKG,
+                "zone.permission.wirelesscharge.SET: granted=true");
 
         StringBuilder fixed = new StringBuilder();
         if (!win) {
@@ -102,6 +106,10 @@ final class Perms {
         if (!a11y) {
             enableA11y(ctx);
             fixed.append("无障碍 ");
+        }
+        if (!wcp) {
+            run(ctx, "pm grant " + PKG + " zone.permission.wirelesscharge.SET");
+            fixed.append("无线充电 ");
         }
 
         if (fixed.length() == 0) {

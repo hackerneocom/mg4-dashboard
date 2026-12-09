@@ -6,6 +6,8 @@
 
     <uses-permission android:name="zone.permission.vehicle.DEVICE_GET" />
     <uses-permission android:name="zone.permission.vehicle.BODY_GET" />
+    <!-- 无线充电面板开关的写权限，protectionLevel=dangerous，可 pm grant -->
+    <uses-permission android:name="zone.permission.wirelesscharge.SET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

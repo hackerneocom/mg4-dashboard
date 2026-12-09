@@ -246,6 +246,39 @@ final class HttpFeed {
                 }
             }).start();
             send(s, 200, "application/json; charset=utf-8", "{\"ok\":true}");
+        } else if ("/aidlset".equals(path)) {
+            /* 走 AIDL 直写，比点设置页 UI 快得多。目前只有无线充电面板开关。 */
+            final String k = param(query, "k");
+            final String v = param(query, "v");
+            new Thread(new Runnable() {
+                public void run() {
+                    int r;
+                    try {
+                        if ("wirelesscharging".equals(k)) {
+                            r = Signals.wcSet(ctx.getPackageName(), "1".equals(v) ? 1 : 0);
+                        } else {
+                            r = -997;
+                        }
+                    } catch (Throwable t) {
+                        r = -999;
+                    }
+                    Log.e(TAG, "aidlset " + k + "=" + v + " -> " + r);
+                    /* 成功才响，失败不响，避免给了错误反馈。
+                       用系统点击音（和设置页点开关同一个），走「系统音效」通道 */
+                    if (r == 0) {
+                        try {
+                            android.media.AudioManager am = (android.media.AudioManager)
+                                    ctx.getSystemService(Context.AUDIO_SERVICE);
+                            if (am != null) {
+                                am.playSoundEffect(android.media.AudioManager.FX_KEY_CLICK);
+                            }
+                        } catch (Throwable ignore) {
+                            // 没声音不影响动作本身
+                        }
+                    }
+                }
+            }).start();
+            send(s, 200, "application/json; charset=utf-8", "{\"ok\":true}");
         } else if ("/config".equals(path)) {
             File f = new File(Paths.root(ctx), "config.json");
             if (!f.exists()) {

@@ -13,6 +13,7 @@ var ACT = (function () {
    *   a     启动的组件，空串表示不启动、直接在当前页点
    *   nav   找不到目标时的导航路径（按顺序点这些文字）
    *   opt   按钮文字，按钮组按它生成，顺序必须与设置页一致
+   *   aidl  可选：AIDL 名。有它就直写，不走无障碍点 UI
    *   tgt   可选：真实点击目标，与 opt 同序；缺省用 opt 的文字。
    *         @ 开头表示设置页的 view-id：有些设置项的文字不在无障碍树里
    *         （被合并进容器），但 id 一定在
@@ -66,19 +67,32 @@ var ACT = (function () {
       label: '车灯'
     },
     /* 键名用 wirelesscharging 不用 charge：车本身还有充电相关功能，charge 会撞语义 */
+    /* 只有 aidl 一项：fire() 见到 aidl 就直接写，不再进设置页点 UI，
+       所以不需要 act / a / nav / tgt（那些是无障碍那条路的参数） */
     wirelesscharging: {
-      d: 0,
-      act: 'com.zone.intent.tab.vehiclesettings',
-      a: 'com.zone.hmi.settings/.ui.MainFragmentActivity',
-      nav: ['安全'],
       opt: ['无线充电'],
-      tgt: ['@zli_y_securitySettings_wirelesscharging'],
+      aidl: 'wirelesscharging',
       label: '无线充电'
     }
   };
 
+  /* 开关类按钮的当前状态，页面每帧通过 setState() 更新；
+     AIDL 直写时要按它取反（开关只有开/关，没有"目标值"这一说） */
+  var state = {};
+
+  function setState(key, on) {
+    state[key] = !!on;
+  }
+
   /** 发起一次动作。key 是 REG 里的名字，idx 是 opt 下标。 */
   function fire(key, idx) {
+    var c0 = REG[key];
+    if (c0 && c0.aidl) {
+      var on = state[key] ? 0 : 1;
+      var im0 = new Image();
+      im0.src = 'http://127.0.0.1:8090/aidlset?k=' + c0.aidl + '&v=' + on;
+      return;
+    }
     var c = REG[key];
     if (!c || idx < 0 || idx >= c.opt.length) return;
     var t = (c.tgt && c.tgt[idx]) || c.opt[idx];
@@ -132,5 +146,5 @@ var ACT = (function () {
     if (b) b.className = v ? 'on' : '';
   }
 
-  return { fire: fire, bar: bar, mark: mark, one: one, reg: REG };
+  return { fire: fire, bar: bar, mark: mark, one: one, setState: setState, reg: REG };
 })();

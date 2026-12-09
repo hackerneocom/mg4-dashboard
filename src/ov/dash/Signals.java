@@ -329,7 +329,29 @@ final class Signals {
         return o;
     }
 
-    /** 调试：枚举 IBinderPool 全部子服务，打印 descriptor。 */
+    /** 写无线充电面板开关：transact 7，参数 1=开 0=关。 */
+    static int wcSet(String pkg, int v) {
+        IBinder b = pool(core(), pkg, "WirelessChargeService");
+        if (b == null) {
+            return -998;
+        }
+        android.os.Parcel d = android.os.Parcel.obtain();
+        android.os.Parcel r = android.os.Parcel.obtain();
+        try {
+            d.writeInterfaceToken("com.zone.api.wirelesscharge.IWirelessChargeBinder");
+            d.writeInt(v);
+            b.transact(7, d, r, 0);
+            r.readException();
+            return 0;
+        } catch (Throwable t) {
+            Log.e(TAG, "wcSet fail: " + t);
+            return -999;
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
+    }
+
     void probePool(String pkg) {
         IBinder pool = pool(core(), pkg);
         if (pool == null) {
@@ -598,6 +620,11 @@ final class Signals {
     }
 
     private static IBinder pool(IBinder core, String pkg) {
+        return pool(core, pkg, "VehicleServerService");
+    }
+
+    /** 核心服务按名字分发 binder，服务名不止 VehicleServerService。 */
+    private static IBinder pool(IBinder core, String pkg, String name) {
         if (core == null) {
             return null;
         }
@@ -606,7 +633,7 @@ final class Signals {
         try {
             d.writeInterfaceToken(DESC_CORE);
             d.writeString(pkg);
-            d.writeString("VehicleServerService");
+            d.writeString(name);
             d.writeString("");
             core.transact(TX_GET_POOL, d, r, 0);
             r.readException();

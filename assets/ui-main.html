@@ -867,6 +867,8 @@ window.onData = function (d) {
      8 是唯一的关，其余都当开 —— 以后真出现中间值（比如放了手机的充电中状态）
      也不会被误判成关。 */
   if (d.MPWCSTA != null) swCharge = Number(d.MPWCSTA) !== 8;
+  /* 同步给 acts.js：AIDL 直写要按当前状态取反 */
+  ACT.setState('wirelesscharging', swCharge);
   if (d.IACINCARTEM != null) inTemp = d.IACINCARTEM;
   if (d.OUTSIDE_TEP != null) outTemp = d.OUTSIDE_TEP;
   if (d.FL_TIRE_PRESSURE != null) tp[0] = d.FL_TIRE_PRESSURE;
