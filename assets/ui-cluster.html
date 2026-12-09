@@ -176,7 +176,10 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
 <script>
 (function () {
   var TAU = Math.PI * 2;
-  var W = 1139, H = 684, S = 0.5;
+  var W = 1139, H = 684;
+  /* 位图按物理像素来：设计 1139×684 对应物理 1281×770（dpr 1.125）。
+     原来位图只有 W*S=569×342，被放大 2.25 倍显示，文字和圆环边缘全是插值灰边。 */
+  var DPR = window.devicePixelRatio || 1;
   var CX = 300, CY = 330, R = 196;
   var A0 = Math.PI * 0.75, SWEEP = Math.PI * 1.5;
   var TICKS = 60;
@@ -190,7 +193,10 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
 
   var cv = document.getElementById('fx');
   var ctx = cv.getContext('2d');
-  cv.width = W * S; cv.height = H * S;
+  /* 位图按 0.75 倍物理像素：961×578，放大 1.5 倍显示。
+     1.0 倍（物理 1:1）最清晰但像素量是原始的 5.2 倍，副屏是常驻仪表盘、
+     每帧全量重绘，0.75 在清晰度和开销之间折中 */
+  cv.width = Math.round(W * DPR * 0.75); cv.height = Math.round(H * DPR * 0.75);
 
   /* 刻度端点预计算：60 条永不变化，不必每帧算三角函数 */
   var TICK_GEO = [];
@@ -260,7 +266,7 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
     soc += (socTgt - soc) * Math.min(1, dt / 400);
     f = Math.max(0, Math.min(1, spdCur / 160));
 
-    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.setTransform(DPR * 0.75, 0, 0, DPR * 0.75, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
     var h = hue();

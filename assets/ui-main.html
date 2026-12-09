@@ -117,7 +117,7 @@ var gpsPerm = null;           /* 定位权限状态：false=真没权限，null=
 var tp = [0, 0, 0, 0];        /* FL FR RL RR 胎压 */
 var trip1 = 0;                /* 小记里程 1 */
 var drivingSec = 0;           /* 行车时长（秒） */
-var inTemp = 0, outTemp = 0;  /* 车内 IACINCARTEM / 车外 OUTSIDE_TEP */
+var inTemp = null, outTemp = null;  /* 车内 IACINCARTEM / 车外 OUTSIDE_TEP；null 才是没数据，0 是合法温度 */
 /* 启动初始化进度，由后端的 boot 字段驱动（perm → a11y → adb → media → done）。
    保存配置时只重跑 media 那一步，跑完回到 done 就不再变。 */
 var bootText = '';
@@ -663,8 +663,9 @@ function drawInfo() {
     ctx.fillStyle = failed ? 'rgba(255,90,90,.95)' : 'rgba(0,255,168,.95)';
     ctx.fillText(label, W / 2, y + 29);
   } else {
-    drawSegs([['车内 ', 0], [(inTemp ? Math.round(inTemp) + '°' : '--'), 1],
-              ['　室外 ', 0], [(outTemp ? Math.round(outTemp) + '°' : '--'), 1]],
+    /* Math.round(-0.4) 会得到 -0，直接拼字符串会显示成 "-0°"，|| 0 转回 0 */
+    drawSegs([['车内 ', 0], [(inTemp != null ? (Math.round(inTemp) || 0) + '°' : '--'), 1],
+              ['　室外 ', 0], [(outTemp != null ? (Math.round(outTemp) || 0) + '°' : '--'), 1]],
              W / 2, y + 29, 'center');
   }
 
@@ -701,7 +702,7 @@ function drawInfo() {
 var QC_X = 25, QC_Y = 43.5, QC_H = 406;   /* QC_W 在布局常量里；底边对齐 PLOT_BOT */
 var CARD_PAD = 16;
 var cardHit = [];              /* 命中区，每帧重建 */
-var curLight = 0, curWiper = 0, swLockWin = false, swOnePedal = false;
+var curLight = 0, curWiper = 0, swLockWin = false, swCharge = false;
 
 function roundRect(x, y, w, h, r) {
   ctx.beginPath();
@@ -791,7 +792,10 @@ function drawCard() {
   y = drawCardSeg('雨刮', 'wiper', x, y, w, 4, 0, Number(curWiper)) + 18;
   y = drawCardSeg('车窗', 'win', x, y, w, 3, 1, -1) + 10;
   y = drawCardSwitch('锁车自动关窗', 'win', 0, x, y, w, swLockWin) + 18;
-  drawCardSwitch('单踏板控制', 'drive', 0, x, y, w, swOnePedal);
+  /* 单踏板控制那行先留着，需要时把这行注释打开、下面那行注释掉；
+     drive 组在 acts.js 里没动，随时可以切回来。
+  drawCardSwitch('单踏板控制', 'drive', 0, x, y, w, swCharge); */
+  drawCardSwitch('无线充电', 'wirelesscharging', 0, x, y, w, swCharge);
 }
 
 function cardHitTest(p) {
@@ -859,7 +863,10 @@ window.onData = function (d) {
   if (d.DOOR_LOCK_CLOSE_WINDOW_STATUS != null) {
     swLockWin = Number(d.DOOR_LOCK_CLOSE_WINDOW_STATUS) === 1;
   }
-  if (d.SIGPD_MODE != null) swOnePedal = Number(d.SIGPD_MODE) === 1;
+  /* 无线充电面板开关：MPWCSTA 8=关 1=开（实测来回切换一一对应）。
+     8 是唯一的关，其余都当开 —— 以后真出现中间值（比如放了手机的充电中状态）
+     也不会被误判成关。 */
+  if (d.MPWCSTA != null) swCharge = Number(d.MPWCSTA) !== 8;
   if (d.IACINCARTEM != null) inTemp = d.IACINCARTEM;
   if (d.OUTSIDE_TEP != null) outTemp = d.OUTSIDE_TEP;
   if (d.FL_TIRE_PRESSURE != null) tp[0] = d.FL_TIRE_PRESSURE;

@@ -64,6 +64,16 @@ var ACT = (function () {
          关闭=0 自动=1 示宽灯=2 近光灯=3，高亮时要按这张表换算 */
       val: [0, 2, 3, 1],
       label: '车灯'
+    },
+    /* 键名用 wirelesscharging 不用 charge：车本身还有充电相关功能，charge 会撞语义 */
+    wirelesscharging: {
+      d: 0,
+      act: 'com.zone.intent.tab.vehiclesettings',
+      a: 'com.zone.hmi.settings/.ui.MainFragmentActivity',
+      nav: ['安全'],
+      opt: ['无线充电'],
+      tgt: ['@zli_y_securitySettings_wirelesscharging'],
+      label: '无线充电'
     }
   };
 
