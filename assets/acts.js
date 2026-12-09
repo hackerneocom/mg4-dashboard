@@ -42,9 +42,11 @@ var ACT = (function () {
     },
     drive: {
       d: 0,
-      act: 'com.zone.intent.tab.vehiclesettings',
+      /* tab.driveexperience 直达「驾驶体验」，不点左侧导航——
+         左侧导航是 RecyclerView，滚下去后上方项会被回收出无障碍树 */
+      act: 'com.zone.intent.tab.driveexperience',
       a: 'com.zone.hmi.settings/.ui.MainFragmentActivity',
-      nav: ['驾驶体验'],
+      nav: [],
       opt: ['单踏板控制'],
       /* 驾驶体验页的 RecyclerView 里只有这一个 item，@item#0 就是它。
          没有 outer_* 那种专属 id，文字也搜不到（节点被合并） */
@@ -53,9 +55,12 @@ var ACT = (function () {
     },
     light: {
       d: 0,
-      act: 'com.zone.intent.tab.vehiclesettings',
+      /* tab.light 直达「灯光 > 外部车灯」，不用点左侧导航。
+         左侧导航是 RecyclerView，滚下去后上方项会被回收出无障碍树，
+         文字和 id 都查不到（实测点过「安全」之后「灯光」就找不到了）。 */
+      act: 'com.zone.intent.tab.light',
       a: 'com.zone.hmi.settings/.ui.MainFragmentActivity',
-      nav: ['灯光', '车外灯'],
+      nav: [],
       opt: ['关闭', '示宽', '近光', '自动'],
       /* 示宽灯/近光灯是纯图标没有文字，只能用 c_tab_indicator_item_image 的索引；
          该页正好只有这两个 image，size=2 */

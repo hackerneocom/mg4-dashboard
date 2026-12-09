@@ -788,9 +788,9 @@ function drawCard() {
   var x = QC_X + CARD_PAD, w = QC_W - CARD_PAD * 2;
   var y = QC_Y + CARD_PAD;
 
-  y = drawCardSeg('车灯', 'light', x, y, w, 4, 0, lightIdx()) + 18;
-  y = drawCardSeg('雨刮', 'wiper', x, y, w, 4, 0, Number(curWiper)) + 18;
-  y = drawCardSeg('车窗', 'win', x, y, w, 3, 1, -1) + 10;
+  y = drawCardSeg('车灯模式', 'light', x, y, w, 4, 0, lightIdx()) + 18;
+  y = drawCardSeg('雨刮间歇档位', 'wiper', x, y, w, 4, 0, Number(curWiper)) + 18;
+  y = drawCardSeg('车窗控制', 'win', x, y, w, 3, 1, -1) + 10;
   y = drawCardSwitch('锁车自动关窗', 'win', 0, x, y, w, swLockWin) + 18;
   /* 单踏板控制那行先留着，需要时把这行注释打开、下面那行注释掉；
      drive 组在 acts.js 里没动，随时可以切回来。
@@ -806,6 +806,21 @@ function cardHitTest(p) {
     }
   }
   return null;
+}
+
+/* 点击后立刻改本地状态，下一帧就渲染出来；1 秒内的 onData 会用真实值覆盖。
+   light 要反查 val 表：按钮顺序和 MASTER_LIGHT_MODE 的值不是一回事
+   （关闭=0 自动=1 示宽=2 近光=3）。 */
+function optimistic(hit) {
+  if (hit.key === 'wirelesscharging') {
+    swCharge = !swCharge;
+  } else if (hit.key === 'win' && hit.idx === 0) {
+    swLockWin = !swLockWin;
+  } else if (hit.key === 'wiper') {
+    curWiper = hit.idx;
+  } else if (hit.key === 'light') {
+    curLight = ACT.reg.light.val[hit.idx];
+  }
 }
 
 function draw() {
@@ -939,6 +954,7 @@ window.onData = function (d) {
     /* 卡片命中优先：按钮/开关行直接发动作，不再往下看宠物 */
     var hit = cardHitTest(p);
     if (hit) {
+      optimistic(hit);
       ACT.fire(hit.key, hit.idx);
       e.preventDefault();
       return;
